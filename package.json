@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@histoire/plugin-vue": "1.0.0-beta.1",
+    "@histoire/plugin-vue": "1.0.0-beta.2",
     "@iconify-json/carbon": "^1.2.30",
     "@iconify-json/fluent": "^1.2.62",
     "@iconify-json/mdi": "^1.2.3",
