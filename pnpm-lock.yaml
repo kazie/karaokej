@@ -192,8 +192,8 @@ importers:
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0(jiti@2.7.0))
       '@histoire/plugin-vue':
-        specifier: 1.0.0-beta.1
-        version: 1.0.0-beta.1(histoire@1.0.0-beta.2(@types/node@26.6.11)(hono@4.13.23)(tsx@4.23.15)(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vitest@5.1.2(@types/node@26.6.11)(jsdom@27.4.0)(msw@2.15.0(@types/node@26.6.11)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)))(vue@3.5.46(typescript@6.0.3)))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vue@3.5.46(typescript@6.0.3))
+        specifier: 1.0.0-beta.2
+        version: 1.0.0-beta.2(histoire@1.0.0-beta.2(@types/node@26.6.11)(hono@4.13.23)(tsx@4.23.15)(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vitest@5.1.2(@types/node@26.6.11)(jsdom@27.4.0)(msw@2.15.0(@types/node@26.6.11)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)))(vue@3.5.46(typescript@6.0.3)))(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vue@3.5.46(typescript@6.0.3))
       '@iconify-json/carbon':
         specifier: ^1.2.30
         version: 1.2.30
@@ -772,9 +772,6 @@ packages:
     resolution: {integrity: sha512-7JYVH8x9Ujz/K8L3VPZ+4s+cIKvuPsRmtcCJ1PeMwlLQzEQi0a/HQZNIh2qhikZGKUtzZyC4mFm5oOWD8cxxgw==}
     engines: {node: '>=22.12.0'}
 
-  '@histoire/controls@1.0.0-beta.1':
-    resolution: {integrity: sha512-j7E7nJSXdIdBiBidjGR817Q1+HTefXsaARlwm68gtCYvGJllEEVpSKIUQJf5hfyvF2dETN9l9JsCigynpNV9PA==}
-
   '@histoire/controls@1.0.0-beta.2':
     resolution: {integrity: sha512-Vdfn0UtJ7qDpjiokz8J2YUmU6tGWz1Gx/L6aSgfln24D9QhQv1DD6zxytQDvv43T0+Jb036UD0c+Amxk9gwNKg==}
     peerDependencies:
@@ -804,10 +801,10 @@ packages:
       vue:
         optional: true
 
-  '@histoire/plugin-vue@1.0.0-beta.1':
-    resolution: {integrity: sha512-woIdvVcpaPqAaXqD8MT70YQujoqRwmE4NuW5n01xRfe/PCfnF3XT4kSIJQN4/ACx8JWUyGy2k/OmWL52EDPVuw==}
+  '@histoire/plugin-vue@1.0.0-beta.2':
+    resolution: {integrity: sha512-3SEgnmuG78Bw/E/L53Zlb3krWSQvc+sBaxIKMzmzB+KQDYwmonZeWdfovfH+FdSJ1tcg3veDaEECfN3tI4SUZA==}
     peerDependencies:
-      histoire: ^1.0.0-beta.1
+      histoire: ^1.0.0-beta.2
       vue: ^3.5.26
 
   '@histoire/protocol@1.0.0-beta.2':
@@ -816,18 +813,10 @@ packages:
   '@histoire/sdk@1.0.0-beta.2':
     resolution: {integrity: sha512-zf7R/e3y8elZakG2i2nAYJpCDD8tmdgtOeN75TEuJPb6An6icMF45Gt8JyRH660CVWQHX1hlFhDvwSWW+/5xoQ==}
 
-  '@histoire/shared@1.0.0-beta.1':
-    resolution: {integrity: sha512-kODClhelUYWAoBrq1Qfw5t+PIW5NqvtzLp9d55quB43YAGPHyXUinoKskDdKXexc39rg2edcL5yHH0HLKJ7yzg==}
-    peerDependencies:
-      vite: ^7.3.0
-
   '@histoire/shared@1.0.0-beta.2':
     resolution: {integrity: sha512-jUl1bnuCXqtLnSDhNnVr9xleY6wauqju/f1r8qTd6Iind2eV9ErriQ6jk3hI4BgtL+W3VJt900/bHevJc/1dbA==}
     peerDependencies:
       vite: ^7.0.0 || ^8.0.0
-
-  '@histoire/vendors@1.0.0-beta.1':
-    resolution: {integrity: sha512-ahUCJ0DPsn3waULYfmz9bMNO/bg8PiCc+dDE/VmzaJyV2kvEjxD88rK9nwzI6MRs8Drqo6QqUXIr/4CQEaIouw==}
 
   '@histoire/vendors@1.0.0-beta.2':
     resolution: {integrity: sha512-/RjtyY/b1rOl9mBTwJkFi26stHM8e6KE53boSx+8AZo/z3HFR5f/4FdTiE59GDcg1KIUeymLevcarGMwBx5O5A==}
@@ -3796,20 +3785,6 @@ snapshots:
       sade: 1.8.1
       uqr: 0.1.3
 
-  '@histoire/controls@1.0.0-beta.1(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))':
-    dependencies:
-      '@codemirror/commands': 6.11.1
-      '@codemirror/lang-json': 6.0.2
-      '@codemirror/language': 6.13.1
-      '@codemirror/lint': 6.9.8
-      '@codemirror/state': 6.7.6
-      '@codemirror/theme-one-dark': 6.1.3
-      '@codemirror/view': 6.43.15
-      '@histoire/shared': 1.0.0-beta.1(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))
-      '@histoire/vendors': 1.0.0-beta.1
-    transitivePeerDependencies:
-      - vite
-
   '@histoire/controls@1.0.0-beta.2(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vue@3.5.46(typescript@6.0.3))':
     dependencies:
       '@codemirror/commands': 6.11.1
@@ -3846,11 +3821,11 @@ snapshots:
     transitivePeerDependencies:
       - vite
 
-  '@histoire/plugin-vue@1.0.0-beta.1(histoire@1.0.0-beta.2(@types/node@26.6.11)(hono@4.13.23)(tsx@4.23.15)(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vitest@5.1.2(@types/node@26.6.11)(jsdom@27.4.0)(msw@2.15.0(@types/node@26.6.11)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)))(vue@3.5.46(typescript@6.0.3)))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vue@3.5.46(typescript@6.0.3))':
+  '@histoire/plugin-vue@1.0.0-beta.2(histoire@1.0.0-beta.2(@types/node@26.6.11)(hono@4.13.23)(tsx@4.23.15)(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vitest@5.1.2(@types/node@26.6.11)(jsdom@27.4.0)(msw@2.15.0(@types/node@26.6.11)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)))(vue@3.5.46(typescript@6.0.3)))(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vue@3.5.46(typescript@6.0.3))':
     dependencies:
-      '@histoire/controls': 1.0.0-beta.1(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))
-      '@histoire/shared': 1.0.0-beta.1(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))
-      '@histoire/vendors': 1.0.0-beta.1
+      '@histoire/controls': 1.0.0-beta.2(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vue@3.5.46(typescript@6.0.3))
+      '@histoire/shared': 1.0.0-beta.2(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))
+      '@histoire/vendors': 1.0.0-beta.2
       change-case: 5.4.4
       globby: 14.1.0
       histoire: 1.0.0-beta.2(@types/node@26.6.11)(hono@4.13.23)(tsx@4.23.15)(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))(vitest@5.1.2(@types/node@26.6.11)(jsdom@27.4.0)(msw@2.15.0(@types/node@26.6.11)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)))(vue@3.5.46(typescript@6.0.3))
@@ -3858,6 +3833,8 @@ snapshots:
       pathe: 1.1.2
       vue: 3.5.46(typescript@6.0.3)
     transitivePeerDependencies:
+      - '@nuxt/kit'
+      - typescript
       - vite
 
   '@histoire/protocol@1.0.0-beta.2': {}
@@ -3865,16 +3842,6 @@ snapshots:
   '@histoire/sdk@1.0.0-beta.2':
     dependencies:
       '@histoire/protocol': 1.0.0-beta.2
-
-  '@histoire/shared@1.0.0-beta.1(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))':
-    dependencies:
-      '@histoire/vendors': 1.0.0-beta.1
-      '@types/fs-extra': 11.0.4
-      '@types/markdown-it': 14.2.0
-      chokidar: 4.0.3
-      pathe: 1.1.2
-      picocolors: 1.1.1
-      vite: 7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
 
   '@histoire/shared@1.0.0-beta.2(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))':
     dependencies:
@@ -3886,8 +3853,6 @@ snapshots:
       pathe: 1.1.2
       picocolors: 1.1.1
       vite: 7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
-
-  '@histoire/vendors@1.0.0-beta.1': {}
 
   '@histoire/vendors@1.0.0-beta.2': {}
 
