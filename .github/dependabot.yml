@@ -24,8 +24,10 @@ updates:
 
   - package-ecosystem: docker
     directory: /
+    # Daily, so a fixed base image (a Node or Go security release) arrives within a day; a PR opens only when
+    # something is new.
     schedule:
-      interval: weekly
+      interval: daily
     ignore:
       # Stay on the Node LTS line used in .nvmrc; bump both together.
       - dependency-name: node
