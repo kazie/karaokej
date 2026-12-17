@@ -1,6 +1,8 @@
 # Built and run with Podman; see deploy/systemd/karaokej.service.
 
-FROM node:26-alpine AS base
+# Full version and digest: each Node release then comes as a Dependabot patch PR, and a rebuild never reuses a
+# stale cached image. Keep both FROM lines on the same image.
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Install the exact pnpm version pinned in package.json ("packageManager").
@@ -14,7 +16,7 @@ RUN pnpm build
 FROM base AS prod-deps
 RUN pnpm install --prod --frozen-lockfile
 
-FROM node:26-alpine
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 ENV NODE_ENV=production \
     PORT=3000 \
     KARAOKEJ_LIBRARY=/library \
