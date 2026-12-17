@@ -9,6 +9,10 @@ updates:
     allow:
       - dependency-type: all
     groups:
+      # Histoire's packages pin each other to exact betas, so they move together, in one PR of their own.
+      # Listed first: an update goes to the first group that matches.
+      histoire:
+        patterns: ['histoire', '@histoire/*']
       minor-and-patch:
         update-types: [minor, patch]
     ignore:
