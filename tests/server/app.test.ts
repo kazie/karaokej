@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -18,6 +18,8 @@ beforeAll(async () => {
   lib.write('Jul/Snow.kfn', kfnBytes('Snow'))
   lib.write('Jul/Tomte/Bells.kfn', kfnBytes('Bells'))
   writeFileSync(join(staticDir, 'index.html'), '<title>Karaokej</title>')
+  mkdirSync(join(staticDir, 'assets'))
+  writeFileSync(join(staticDir, 'assets', 'index-abc.js'), '')
   ;({ app } = await createTestApp(lib.root, {
     publicUrl: 'http://karaoke.local',
     staticDir,
@@ -241,6 +243,17 @@ describe('REST API', () => {
       const res = await get(path)
       expect(res.status).toBe(200)
       expect(await res.text()).toContain('Karaokej')
+      // Asked for every time, so that an upgrade shows up at once.
+      expect(res.headers.get('cache-control')).toBe('no-cache')
     }
+  })
+
+  it('lets browsers keep built files, and has no answer for those of another version', async () => {
+    const res = await get('/assets/index-abc.js')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toContain('immutable')
+    const old = await get('/assets/index-old.js')
+    expect(old.status).toBe(404)
+    expect(old.headers.get('cache-control')).toBeNull()
   })
 })

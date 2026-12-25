@@ -180,9 +180,18 @@ export function createApp(deps: AppDeps): Hono {
 
   const { staticDir } = deps
   if (staticDir && existsSync(join(staticDir, 'index.html'))) {
-    app.use('/*', serveStatic({ root: staticDir }))
+    const cache = (value: string) => (_path: string, c: Context) => c.header('Cache-Control', value)
+    // Built files get a new name whenever they change, so browsers can keep them. One from an
+    // older version is missing: answering with the page instead would only confuse the browser.
+    const forever = cache('public, max-age=31536000, immutable')
+    app.use('/assets/*', serveStatic({ root: staticDir, onFound: forever }))
+    app.all('/assets/*', (c) => c.notFound())
+    // Browsers have to ask for the page every time; otherwise they keep running an old version
+    // after an upgrade.
+    const always = cache('no-cache')
+    app.use('/*', serveStatic({ root: staticDir, onFound: always }))
     // Client-side routes (/screen, /r/…) fall back to the SPA.
-    app.get('/*', serveStatic({ root: staticDir, path: 'index.html' }))
+    app.get('/*', serveStatic({ root: staticDir, path: 'index.html', onFound: always }))
   }
 
   return app
