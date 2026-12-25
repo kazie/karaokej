@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import { songId } from '../../server/indexer'
 import type { ServerMessage, SessionState } from '../../src/shared/protocol'
+import { REFUSAL_CLOSE_CODES } from '../../src/shared/rooms'
 import { createTestApp, kfnBytes, tempLibrary } from './helpers'
 
 const lib = tempLibrary()
@@ -27,8 +28,8 @@ afterAll(async () => {
   lib.cleanup()
 })
 
-function connect() {
-  const ws = new WebSocket(url)
+function connect(room = 'main') {
+  const ws = new WebSocket(`${url}?room=${room}`)
   const states: SessionState[] = []
   const waiters: [(s: SessionState) => boolean, (s: SessionState) => void][] = []
   ws.on('message', (data) => {
@@ -78,5 +79,11 @@ describe('WebSocket session', () => {
     screen.ws.close()
     await remote.until((s) => s.screens === 0)
     remote.ws.close()
+  })
+
+  it('closes a connection to a room that does not exist with its own code', async () => {
+    const { ws } = connect('ABCDEFGH')
+    const code = await new Promise((resolve) => ws.once('close', resolve))
+    expect(code).toBe(REFUSAL_CLOSE_CODES['not-found'])
   })
 })

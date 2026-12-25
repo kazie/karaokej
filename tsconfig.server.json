@@ -3,7 +3,7 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.server.tsbuildinfo",
     "types": ["node"],
-    "lib": ["ES2023"],
+    "lib": ["ES2023", "ESNext.Temporal"],
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,

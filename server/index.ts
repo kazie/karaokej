@@ -3,18 +3,18 @@ import { WebSocketServer } from 'ws'
 import { createApp } from './app'
 import { loadConfig } from './config'
 import { openDb } from './db/database'
-import { SessionHub } from './hub'
 import { Indexer } from './indexer'
-import { SettingsRepository } from './settings'
+import { ROOM_CLEANUP_INTERVAL, RoomRegistry } from './rooms'
+import { RoomStore } from './roomStore'
 import { SongRepository } from './songs'
 
 const config = loadConfig()
 const db = openDb(config.dbPath)
 const songs = new SongRepository(db)
-const hub = new SessionHub(songs, { settings: new SettingsRepository(db) })
-const indexer = new Indexer({ db, songs, root: config.libraryRoot, onStatus: (s) => hub.setScan(s) })
+const rooms = new RoomRegistry({ songs, store: new RoomStore(db) })
+const indexer = new Indexer({ db, songs, root: config.libraryRoot, onStatus: (s) => rooms.setScan(s) })
 
-const app = createApp({ ...config, db, songs, indexer, hub, staticDir: config.staticDir })
+const app = createApp({ ...config, db, songs, indexer, rooms })
 
 const wss = new WebSocketServer({ noServer: true })
 const server = serve(
@@ -22,13 +22,18 @@ const server = serve(
   (info) => console.log(`Karaokej listening on port ${info.port}`),
 )
 
+const HEARTBEAT = Temporal.Duration.from({ seconds: 30 })
+
+const every = (interval: Temporal.Duration, run: () => void) =>
+  setInterval(run, interval.total('milliseconds'))
+
 // Drop WebSocket clients that stopped answering pings (e.g. a phone that went to sleep).
 const alive = new WeakSet<object>()
 wss.on('connection', (ws) => {
   alive.add(ws)
   ws.on('pong', () => alive.add(ws))
 })
-const heartbeat = setInterval(() => {
+const heartbeat = every(HEARTBEAT, () => {
   for (const ws of wss.clients) {
     if (!alive.has(ws)) ws.terminate()
     else {
@@ -36,7 +41,7 @@ const heartbeat = setInterval(() => {
       ws.ping()
     }
   }
-}, 30_000)
+})
 
 function rescan() {
   indexer.scan().then(
@@ -48,11 +53,15 @@ function rescan() {
   )
 }
 rescan()
-const rescanTimer = config.rescanMinutes > 0 ? setInterval(rescan, config.rescanMinutes * 60_000) : undefined
+const rescanTimer = config.rescanInterval && every(config.rescanInterval, rescan)
+
+const roomTimer = every(ROOM_CLEANUP_INTERVAL, () => rooms.removeIdle())
 
 function shutdown() {
   clearInterval(heartbeat)
-  clearInterval(rescanTimer)
+  if (rescanTimer) clearInterval(rescanTimer)
+  clearInterval(roomTimer)
+  rooms.touchConnected()
   for (const ws of wss.clients) ws.terminate()
   server.close(() => {
     db.close()

@@ -4,21 +4,37 @@ import { join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { upgradeWebSocket } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
-import { Hono } from 'hono'
-import type { ServerInfo } from '../src/shared/protocol'
+import { Hono, type Context, type MiddlewareHandler } from 'hono'
+import { bearerAuth } from 'hono/bearer-auth'
+import { bodyLimit } from 'hono/body-limit'
+import type { NewRoom, NewRoomRequest, ServerInfo } from '../src/shared/protocol'
 import { WS_PATH } from '../src/shared/protocol'
+import {
+  MAIN_ROOM,
+  parseRoomCode,
+  REFUSAL_CLOSE_CODES,
+  ROOM_HEADER,
+  type RoomCode,
+  type RoomRefusal,
+} from '../src/shared/rooms'
+import { parseSettings } from '../src/shared/settings'
+import { HostAccess } from './access'
 import type { Database } from './db/database'
-import type { SessionHub } from './hub'
 import type { Indexer } from './indexer'
+import type { RoomConnection, RoomRegistry } from './rooms'
 import type { SongRepository } from './songs'
 
 export interface AppDeps {
   db: Database
   songs: SongRepository
   indexer: Indexer
-  hub: SessionHub
+  rooms: RoomRegistry
   libraryRoot: string
   publicUrl: string | null
+  /** Required by `POST /api/library/rescan`; the endpoint doesn't exist without it. */
+  adminToken?: string
+  /** Needed to create rooms and use the main room; without one, anyone can. */
+  password?: string
   staticDir?: string
 }
 
@@ -34,8 +50,25 @@ async function hasEntries(dir: string): Promise<boolean> {
 }
 
 export function createApp(deps: AppDeps): Hono {
-  const { db, songs, indexer, hub, libraryRoot } = deps
+  const { db, songs, indexer, rooms, libraryRoot, adminToken } = deps
   const app = new Hono()
+  const access = new HostAccess(deps.password)
+  const smallBody = bodyLimit({ maxSize: 10 * 1024 })
+
+  /** Why this browser may not enter a room, or null when it may. */
+  const refusal = (c: Context, room: RoomCode | null): RoomRefusal | null => {
+    if (!room || !rooms.has(room)) return 'not-found'
+    return room === MAIN_ROOM && !access.isHost(c) ? 'password' : null
+  }
+
+  /** The library is for hosts, and for guests of a room. */
+  const libraryAccess: MiddlewareHandler = async (c, next) => {
+    const room = parseRoomCode(c.req.header(ROOM_HEADER) ?? '')
+    if (!access.isHost(c) && refusal(c, room)) return c.json({ error: 'Join a room first' }, 403)
+    await next()
+  }
+  app.use('/api/songs/*', libraryAccess)
+  app.use('/api/categories', libraryAccess)
 
   app.get('/api/health', async (c) => {
     let dbOk = false
@@ -56,7 +89,9 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ ok, db: dbOk, libraryReachable }, ok ? 200 : 503)
   })
 
-  app.get('/api/info', (c) => c.json<ServerInfo>({ publicUrl: deps.publicUrl }))
+  app.get('/api/info', (c) =>
+    c.json<ServerInfo>({ publicUrl: deps.publicUrl, needsPassword: !access.isHost(c) }),
+  )
 
   app.get('/api/songs', (c) =>
     c.json(
@@ -90,26 +125,52 @@ export function createApp(deps: AppDeps): Hono {
     })
   })
 
-  app.post('/api/library/rescan', (c) => {
-    indexer.scan().catch(() => {
-      /* failure is recorded in indexer.status */
+  if (adminToken) {
+    app.post('/api/library/rescan', bearerAuth({ token: adminToken }), (c) => {
+      indexer.scan().catch(() => {
+        /* failure is recorded in indexer.status */
+      })
+      return c.json(indexer.status, 202)
     })
-    return c.json(indexer.status, 202)
+  }
+
+  app.post('/api/login', smallBody, async (c) => {
+    const body = await c.req.json<{ password?: unknown } | null>().catch(() => null)
+    return access.login(c, body?.password) ? c.body(null, 204) : c.json({ error: 'Wrong password' }, 401)
+  })
+
+  app.post('/api/rooms', smallBody, async (c) => {
+    if (!access.isHost(c)) return c.json({ error: 'Password needed' }, 401)
+    // Browsers don't let other websites send this type, so they can't create rooms through a visitor.
+    if (!c.req.header('content-type')?.startsWith('application/json')) {
+      return c.json({ error: 'Expected JSON' }, 415)
+    }
+    // Settings remembered by an older version of the app may not all be valid any more; those are ignored.
+    const body = await c.req.json<Partial<NewRoomRequest> | null>().catch(() => null)
+    const room = rooms.create(parseSettings(body?.settings))
+    return room ? c.json<NewRoom>({ room }, 201) : c.json({ error: 'Too many rooms' }, 503)
   })
 
   app.get(
     WS_PATH,
-    upgradeWebSocket(() => {
-      let client: ReturnType<SessionHub['connect']> | undefined
+    upgradeWebSocket((c) => {
+      const room = parseRoomCode(c.req.query('room') ?? MAIN_ROOM)
+      // Read now: the request is gone by the time the socket opens.
+      const refused = refusal(c, room)
+      let connection: RoomConnection | null = null
       return {
         onOpen(_event, ws) {
-          client = hub.connect((json) => ws.send(json))
+          connection = refused || !room ? null : rooms.join(room, (json) => ws.send(json))
+          if (connection) return
+          // The room can also have been removed since the request.
+          const reason = refused ?? 'not-found'
+          ws.close(REFUSAL_CLOSE_CODES[reason], reason)
         },
         onMessage(event) {
-          if (client) hub.handle(client, String(event.data))
+          connection?.receive(String(event.data))
         },
         onClose() {
-          if (client) hub.disconnect(client)
+          connection?.leave()
         },
       }
     }),
@@ -120,7 +181,7 @@ export function createApp(deps: AppDeps): Hono {
   const { staticDir } = deps
   if (staticDir && existsSync(join(staticDir, 'index.html'))) {
     app.use('/*', serveStatic({ root: staticDir }))
-    // Client-side routes (/screen, /remote) fall back to the SPA.
+    // Client-side routes (/screen, /r/…) fall back to the SPA.
     app.get('/*', serveStatic({ root: staticDir, path: 'index.html' }))
   }
 

@@ -8,13 +8,19 @@ import type {
   ScanStatus,
   ScreenCommand,
   ServerInfo,
+  SessionSettings,
   SessionState,
   Song,
   SongPage,
 } from '../shared/protocol'
 import { folderOf, groupCategories, type FolderCount } from '../shared/folders'
+import { parseRoomCode } from '../shared/rooms'
 import { initialScan, initialState, reduce, type SessionAction } from '../shared/session'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 import { makeDemoKfn, makeDuetDemoKfn } from './demoSong'
+
+/** The room stories are in. */
+export const DEMO_ROOM = parseRoomCode('DEMQ-R25S')!
 
 /** Fictional catalog for stories: several categories, accents, symbols and more than one page. */
 function makeCatalog(): Song[] {
@@ -86,6 +92,9 @@ export interface FakeBackendOptions {
   /** Songs to have queued from the start (by index into the catalog); the first one becomes current. */
   queued?: number[]
   screens?: number
+  settings?: Partial<SessionSettings>
+  /** The site password; none when omitted. */
+  password?: string
   connected?: boolean
   scan?: Partial<ScanStatus>
   /** Simulated network latency for searches. */
@@ -101,15 +110,25 @@ export function createFakeBackend(options: FakeBackendOptions = {}) {
   const latency = options.latencyMs ?? 150
   const connected = ref(options.connected ?? true)
   const state = shallowRef<SessionState>({
-    ...initialState(),
+    ...initialState({ ...DEFAULT_SETTINGS, ...options.settings }),
     screens: options.screens ?? 1,
     scan: { ...initialScan, songCount: songs.length, lastFinishedAt: 1, ...options.scan },
   })
   let nextId = 1
 
   function dispatch(action: SessionAction): void {
-    state.value = reduce(state.value, action)
+    state.value = reduce(state.value, action, Date.now())
   }
+
+  // Like the server's hub: end each break when its time is up.
+  let breakTimer: ReturnType<typeof setTimeout> | undefined
+  watch(
+    () => state.value.breakEndsAt,
+    (endsAt) => {
+      clearTimeout(breakTimer)
+      if (endsAt !== null) breakTimer = setTimeout(() => dispatch({ type: 'breakOver' }), endsAt - Date.now())
+    },
+  )
 
   function queueItem(song: Song, singer?: string, ball = true): QueueItem {
     return { id: `item-${nextId++}`, song, singer, addedAt: Date.now(), ball }
@@ -147,6 +166,7 @@ export function createFakeBackend(options: FakeBackendOptions = {}) {
       state: view,
       connected: readonly(connected),
       error: ref<string | null>(null),
+      refused: readonly(ref(null)),
       send(command) {
         if (!connected.value) return false
         execute(command)
@@ -161,13 +181,18 @@ export function createFakeBackend(options: FakeBackendOptions = {}) {
 
   const services: KaraokeServices = {
     connect,
-    async searchSongs({
-      q = '',
-      category = null,
-      subcategory = null,
-      offset = 0,
-      limit = 50,
-    }): Promise<SongPage> {
+    async createRoom() {
+      await delay(latency)
+      return DEMO_ROOM
+    },
+    async login(password) {
+      await delay(latency)
+      return !options.password || password === options.password
+    },
+    async searchSongs(
+      _room,
+      { q = '', category = null, subcategory = null, offset = 0, limit = 50 },
+    ): Promise<SongPage> {
       await delay(latency)
       const inFolder = (s: Song) =>
         category == null ||
@@ -187,9 +212,9 @@ export function createFakeBackend(options: FakeBackendOptions = {}) {
       return groupCategories([...counts.values()])
     },
     async getInfo(): Promise<ServerInfo> {
-      return { publicUrl: 'http://karaokej.local:3000' }
+      return { publicUrl: 'http://karaokej.local:3000', needsPassword: !!options.password }
     },
-    async fetchSongFile(id: string): Promise<ArrayBuffer> {
+    async fetchSongFile(_room, id): Promise<ArrayBuffer> {
       await delay(latency)
       // "… & Friends" songs are duets.
       const duet = songs.find((s) => s.id === id)?.title.endsWith('& Friends')

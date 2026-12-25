@@ -3,7 +3,7 @@
 # Install:
 #   podman build -t localhost/karaokej .
 #   mkdir -p ~/.config/karaokej ~/.config/systemd/user
-#   cp deploy/systemd/karaokej.env.example ~/.config/karaokej/karaokej.env   # then edit it
+#   install -m 600 deploy/systemd/karaokej.env.example ~/.config/karaokej/karaokej.env   # then edit it
 #   cp deploy/systemd/karaokej.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now karaokej
@@ -29,6 +29,8 @@ ExecStart=/usr/bin/podman run --rm --name karaokej \
   --volume karaokej-data:/data:U \
   --env KARAOKEJ_PUBLIC_URL \
   --env KARAOKEJ_RESCAN_MINUTES \
+  --env KARAOKEJ_ADMIN_TOKEN \
+  --env KARAOKEJ_PASSWORD \
   --health-cmd "node -e \"fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\"" \
   --health-interval 30s \
   --health-retries 3 \

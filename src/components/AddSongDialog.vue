@@ -49,6 +49,7 @@ function add(): void {
         Who's singing? <span class="optional">(optional)</span>
         <input
           v-model="singer"
+          class="input"
           type="text"
           :maxlength="MAX_SINGER_LENGTH"
           autocomplete="nickname"
@@ -100,16 +101,6 @@ label {
 .optional {
   color: var(--muted);
   font-size: 0.85em;
-}
-
-input {
-  padding: 0.7rem 0.8rem;
-  border: 1px solid var(--surface-2);
-  border-radius: 0.5rem;
-  background: var(--bg);
-  color: inherit;
-  font: inherit;
-  font-size: max(16px, 1rem);
 }
 
 .actions {

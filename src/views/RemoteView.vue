@@ -1,28 +1,27 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import AddSongDialog from '../components/AddSongDialog.vue'
+import BreakBar from '../components/BreakBar.vue'
 import ChipFilter from '../components/ChipFilter.vue'
 import NowPlayingBar from '../components/NowPlayingBar.vue'
 import QueueList from '../components/QueueList.vue'
+import RoomRefused from '../components/RoomRefused.vue'
+import SettingsPanel from '../components/SettingsPanel.vue'
 import SongList from '../components/SongList.vue'
+import { rememberSettingsChanges } from '../rememberedSettings'
 import { useServices } from '../services'
 import { errorMessage, isAbortError } from '../shared/errors'
-import {
-  LEAD_IN_STEPS,
-  type CategoryCount,
-  type ClientCommand,
-  type HighlightMode,
-  type OutlineWidth,
-  type Song,
-} from '../shared/protocol'
+import type { CategoryCount, ClientCommand, SessionSettings, Song } from '../shared/protocol'
+import { formatRoomCode, MAIN_ROOM, roomPath, type RoomCode } from '../shared/rooms'
 
 const props = defineProps<{
+  room: RoomCode
   /** Category chip selected at first (`''` = the library root); all categories when omitted. */
   initialCategory?: string
 }>()
 
 const { connect, searchSongs, getCategories } = useServices()
-const { state, connected, error, send, reconnectNow } = connect('remote')
+const { state, connected, error, refused, send, reconnectNow } = connect('remote', props.room)
 
 const tab = ref<'search' | 'queue'>('search')
 const query = ref('')
@@ -47,6 +46,8 @@ const toast = ref<string | null>(null)
 const showSettings = ref(false)
 
 const hasMore = computed(() => songs.value.length < total.value)
+/** The song a pause between songs leads up to. */
+const afterBreak = computed(() => (state.value?.status === 'break' ? state.value.queue[0] : undefined))
 const queueCount = computed(() => state.value?.queue.length ?? 0)
 
 let controller: AbortController | undefined
@@ -59,6 +60,7 @@ async function load(reset: boolean): Promise<void> {
   loading.value = true
   try {
     const page = await searchSongs(
+      props.room,
       {
         q: query.value,
         category: category.value,
@@ -95,7 +97,7 @@ function pickCategory(value: string | null): void {
  * gone. Returns whether it was dropped (which reloads the songs).
  */
 async function refreshCategories(): Promise<boolean> {
-  const next = await getCategories().catch(() => null)
+  const next = await getCategories(props.room).catch(() => null)
   if (!next) return false
   categories.value = next
   const chosen = next.find((c) => c.category === category.value)
@@ -148,31 +150,14 @@ function command(cmd: ClientCommand): boolean {
   return false
 }
 
-function toggleAutoSkip(event: Event): void {
-  const box = event.target as HTMLInputElement
-  // Not sent (disconnected): show the setting as it really is.
-  if (!command({ type: 'setAutoSkip', enabled: box.checked }))
-    box.checked = !!state.value?.settings.autoSkipInterludes
-}
+/** Whether this device has changed settings: guests who only add songs don't take over the room's. */
+let changedSettings = false
+rememberSettingsChanges(state, () => changedSettings)
 
-const leadInLabel = (ms: number) => (ms ? `${ms / 1000} s before` : 'Always')
-
-function changeLeadIn(event: Event): void {
-  const select = event.target as HTMLSelectElement
-  if (!command({ type: 'setLeadIn', ms: Number(select.value) }))
-    select.value = String(state.value?.settings.leadInMs ?? '')
-}
-
-function changeHighlight(event: Event): void {
-  const select = event.target as HTMLSelectElement
-  if (!command({ type: 'setHighlight', mode: select.value as HighlightMode }))
-    select.value = state.value?.settings.highlight ?? ''
-}
-
-function changeOutline(event: Event): void {
-  const select = event.target as HTMLSelectElement
-  if (!command({ type: 'setOutline', width: select.value as OutlineWidth }))
-    select.value = state.value?.settings.outline ?? ''
+function changeSettings(settings: Partial<SessionSettings>): boolean {
+  if (!command({ type: 'updateSettings', settings })) return false
+  changedSettings = true
+  return true
 }
 
 function addSelected(singer: string, ball: boolean): void {
@@ -185,10 +170,12 @@ function addSelected(singer: string, ball: boolean): void {
 </script>
 
 <template>
-  <div class="remote">
+  <RoomRefused v-if="refused" :reason="refused" />
+  <div v-else class="remote">
     <header class="header">
       <h1>Karaoke<span>j</span></h1>
       <span class="header-right">
+        <span v-if="room !== MAIN_ROOM" class="room-code" title="Room code">{{ formatRoomCode(room) }}</span>
         <button
           type="button"
           class="settings-toggle"
@@ -201,39 +188,15 @@ function addSelected(singer: string, ball: boolean): void {
         <span class="conn" :class="{ on: connected }" :title="connected ? 'Connected' : 'Reconnecting…'" />
       </span>
     </header>
-    <section v-if="showSettings && state" class="settings" aria-label="Settings">
-      <label>
-        <input type="checkbox" :checked="state.settings.autoSkipInterludes" @change="toggleAutoSkip" />
-        Auto-skip long intros and interludes
-      </label>
-      <label>
-        Show lyrics
-        <select :value="state.settings.leadInMs" @change="changeLeadIn">
-          <option v-for="ms in LEAD_IN_STEPS" :key="ms" :value="ms">{{ leadInLabel(ms) }}</option>
-        </select>
-      </label>
-      <label>
-        Highlight
-        <select :value="state.settings.highlight" @change="changeHighlight">
-          <option value="wipe">Sliding</option>
-          <option value="instant">Whole syllables</option>
-        </select>
-      </label>
-      <label>
-        Text outline
-        <select :value="state.settings.outline" @change="changeOutline">
-          <option value="thin">Thin</option>
-          <option value="normal">Normal</option>
-          <option value="thick">Thick</option>
-          <option value="extra">Extra thick</option>
-        </select>
-      </label>
-      <p class="settings-note">These settings apply for everyone.</p>
-    </section>
+    <SettingsPanel v-if="showSettings && state" :settings="state.settings" :update="changeSettings" />
 
+    <p v-if="room === MAIN_ROOM" class="banner">
+      This is the main room, shared by everyone. <a href="/">Create your own room</a> for a private queue.
+    </p>
     <p v-if="state && !connected" class="banner warning" role="status">Reconnecting to the karaoke server…</p>
     <p v-if="state && state.screens === 0" class="banner warning">
-      No karaoke screen is connected. Open <strong>/screen</strong> on the TV or computer.
+      No karaoke screen is connected. Open <strong>{{ roomPath(room, 'screen') }}</strong> on the TV or
+      computer.
     </p>
     <p v-if="state?.scan.running" class="banner">
       Indexing library… {{ state.scan.done }} / {{ state.scan.total || '?' }}
@@ -254,7 +217,7 @@ function addSelected(singer: string, ball: boolean): void {
         <input
           v-model="query"
           type="search"
-          class="query"
+          class="input query"
           placeholder="Search title, artist, album…"
           aria-label="Search songs"
           enterkeyhint="search"
@@ -302,8 +265,15 @@ function addSelected(singer: string, ball: boolean): void {
       <Transition name="fade">
         <p v-if="toast" class="toast" role="status">{{ toast }}</p>
       </Transition>
+      <BreakBar
+        v-if="state && afterBreak"
+        :next="afterBreak"
+        :ends-at="state.breakEndsAt"
+        @hold="command({ type: 'holdBreak' })"
+        @start="command({ type: 'resume' })"
+      />
       <NowPlayingBar
-        v-if="state"
+        v-else-if="state"
         :state="state"
         @pause="command({ type: 'pause' })"
         @resume="command({ type: 'resume' })"
@@ -353,6 +323,10 @@ h1 span {
   gap: 0.75rem;
 }
 
+.room-code {
+  color: var(--muted);
+}
+
 .settings-toggle {
   border: none;
   background: none;
@@ -365,47 +339,6 @@ h1 span {
 .settings-toggle[aria-expanded='true'] {
   opacity: 1;
   color: var(--accent);
-}
-
-.settings {
-  margin: 0.25rem 1rem;
-  padding: 0.7rem 0.8rem;
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: 0.9em;
-}
-
-.settings label {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  cursor: pointer;
-}
-
-.settings label + label {
-  margin-top: 0.6rem;
-}
-
-.settings input {
-  width: 1.1rem;
-  height: 1.1rem;
-  accent-color: var(--accent);
-}
-
-.settings select {
-  margin-left: auto;
-  padding: 0.3rem 0.5rem;
-  border: 1px solid var(--surface-2);
-  border-radius: calc(var(--radius) / 2);
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-}
-
-.settings-note {
-  margin: 0.6rem 0 0;
-  color: var(--muted);
-  font-size: 0.9em;
 }
 
 .conn {
@@ -474,12 +407,8 @@ h1 span {
 .query {
   width: 100%;
   padding: 0.75rem 0.9rem;
-  border: 1px solid var(--surface-2);
   border-radius: var(--radius);
   background: var(--surface);
-  color: inherit;
-  font: inherit;
-  font-size: max(16px, 1rem);
 }
 
 /* The folder row sits close under the category row it narrows down. */

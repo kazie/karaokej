@@ -1,5 +1,7 @@
 /** Types shared by the server and the browser clients. */
 
+import type { RoomCode } from './rooms'
+
 export interface Song {
   id: string
   title: string
@@ -35,9 +37,6 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 /** A request before the session numbers it. */
 export type NewPlaybackRequest = DistributiveOmit<PlaybackRequest, 'seq'>
 
-/** Whether `v` is one of `values`, e.g. a setting from an untrusted source. */
-export const isOneOf = <T>(values: readonly T[], v: unknown): v is T => values.includes(v as T)
-
 /** How the sung color fills the lyrics: a smooth wipe, or whole syllables at once. */
 export type HighlightMode = 'wipe' | 'instant'
 export const HIGHLIGHT_MODES: readonly HighlightMode[] = ['wipe', 'instant']
@@ -50,14 +49,22 @@ export interface SessionSettings {
   /** Skip long intros and interludes automatically, to the countdown. */
   autoSkipInterludes: boolean
   /** Show a verse's lines this long before they are sung; 0 shows them all the time. */
-  leadInMs: LeadInStep
+  leadInMs: number
   highlight: HighlightMode
   outline: OutlineWidth
+  /** Pause between two songs, so the next singer can get ready; 0 for none, at most {@link MAX_BREAK_MS}. */
+  breakMs: number
+  /** Whether a skipped song is followed by that pause too. */
+  breakAfterSkip: boolean
+  /** Keep a small QR code on the screen during songs, so people can still join. */
+  showQr: boolean
 }
 
-/** Lead-in times offered on the remote (0: always show the lyrics). */
-export const LEAD_IN_STEPS = [0, 2000, 3000, 5000, 8000] as const
-export type LeadInStep = (typeof LEAD_IN_STEPS)[number]
+/** An hour; a longer pause is what holding a break is for. */
+export const MAX_BREAK_MS = 60 * 60_000
+
+/** Longest lead-in; for more, 0 shows the lyrics all the time. */
+export const MAX_LEAD_IN_MS = 60_000
 
 /** Playback speeds offered on the remote. */
 export const SPEED_STEPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.75, 2] as const
@@ -66,7 +73,8 @@ export type SpeedStep = (typeof SPEED_STEPS)[number]
 /** Step of the remote's rewind / fast-forward buttons. */
 export const SEEK_STEP_MS = 10_000
 
-export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused'
+/** `break`: between two songs; the first one in the queue is next. */
+export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'break'
 
 export interface ScanStatus {
   running: boolean
@@ -89,6 +97,11 @@ export interface SessionState {
   playbackRate: number
   /** Whether the screen is in an interlude that can be skipped. */
   skippable: boolean
+  /**
+   * When the current break is over, as epoch milliseconds; null outside breaks,
+   * and during one that is on hold until someone starts the next song.
+   */
+  breakEndsAt: number | null
   settings: SessionSettings
   screens: number
   lastError: string | null
@@ -108,15 +121,16 @@ export type RemoteCommand =
   | { type: 'playNow'; itemId: string }
   | { type: 'skip' }
   | { type: 'pause' }
+  /** Keep a break going until `resume`. Not `pause`: one meant for a song that just ended must not do this. */
+  | { type: 'holdBreak' }
+  /** Continue the song, or end a break and start the next one. */
   | { type: 'resume' }
   | { type: 'restart' }
   | { type: 'seekBy'; deltaMs: number }
   | { type: 'skipInterlude' }
   | { type: 'setSpeed'; rate: number }
-  | { type: 'setAutoSkip'; enabled: boolean }
-  | { type: 'setLeadIn'; ms: number }
-  | { type: 'setHighlight'; mode: HighlightMode }
-  | { type: 'setOutline'; width: OutlineWidth }
+  /** Change some settings; the others keep their value. */
+  | { type: 'updateSettings'; settings: Partial<SessionSettings> }
   | { type: 'setBall'; itemId: string; enabled: boolean }
 
 /** Playback reports only screens may send. */
@@ -140,7 +154,10 @@ export type ClientCommand = RemoteCommand | ScreenCommand
 
 /** Messages the server sends over the WebSocket. */
 export type ServerMessage =
-  { type: 'state'; state: SessionState } | { type: 'error'; message: string } | { type: 'pong' }
+  /** `serverTime` lets clients convert times in the state to their own clock. */
+  | { type: 'state'; state: SessionState; serverTime: number }
+  | { type: 'error'; message: string }
+  | { type: 'pong' }
 
 export interface SongPage {
   songs: Song[]
@@ -165,6 +182,19 @@ export interface CategoryCount {
 export interface ServerInfo {
   /** Configured public URL, or null to use the address the screen was opened on. */
   publicUrl: string | null
+  /** This browser must enter the site password before it can create rooms or use the main room. */
+  needsPassword: boolean
+}
+
+/** The body of `POST /api/rooms`. */
+export interface NewRoomRequest {
+  /** Settings to start with; the defaults when omitted. */
+  settings?: SessionSettings
+}
+
+/** The answer to `POST /api/rooms`. */
+export interface NewRoom {
+  room: RoomCode
 }
 
 export const WS_PATH = '/ws'

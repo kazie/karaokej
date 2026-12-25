@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import SecondsField from './SecondsField.vue'
+import {
+  MAX_BREAK_MS,
+  MAX_LEAD_IN_MS,
+  type HighlightMode,
+  type OutlineWidth,
+  type SessionSettings,
+} from '../shared/protocol'
+
+const props = defineProps<{
+  settings: SessionSettings
+  /** Send a change; returns false when it could not be sent. */
+  update: (change: Partial<SessionSettings>) => boolean
+}>()
+
+const HIGHLIGHT_LABELS: Record<HighlightMode, string> = { wipe: 'Sliding', instant: 'Whole syllables' }
+const OUTLINE_LABELS: Record<OutlineWidth, string> = {
+  thin: 'Thin',
+  normal: 'Normal',
+  thick: 'Thick',
+  extra: 'Extra thick',
+}
+/** Bumped to draw the controls afresh when a change was not sent, so they show the settings as they are. */
+const redraw = ref(0)
+
+/** One setting for `v-model`: reads it from the session, and sends changes. */
+function setting<K extends keyof SessionSettings>(name: K) {
+  return computed({
+    get: () => props.settings[name],
+    set(value: SessionSettings[K]) {
+      const change: Partial<SessionSettings> = {}
+      change[name] = value
+      if (!props.update(change)) redraw.value++
+    },
+  })
+}
+
+const autoSkipInterludes = setting('autoSkipInterludes')
+const leadInMs = setting('leadInMs')
+const highlight = setting('highlight')
+const outline = setting('outline')
+const breakMs = setting('breakMs')
+const breakAfterSkip = setting('breakAfterSkip')
+const showQr = setting('showQr')
+</script>
+
+<template>
+  <section :key="redraw" class="settings" aria-label="Settings">
+    <label>
+      Pause between songs (0 = off)
+      <SecondsField v-model="breakMs" :max-ms="MAX_BREAK_MS" />
+    </label>
+    <label v-if="breakMs">
+      <input v-model="breakAfterSkip" type="checkbox" />
+      Also pause after skipping a song
+    </label>
+    <label>
+      <input v-model="showQr" type="checkbox" />
+      Show the QR code during songs
+    </label>
+    <label>
+      <input v-model="autoSkipInterludes" type="checkbox" />
+      Auto-skip long intros and interludes
+    </label>
+    <label>
+      Show lyrics before they are sung (0 = always)
+      <SecondsField v-model="leadInMs" :max-ms="MAX_LEAD_IN_MS" :step-ms="500" />
+    </label>
+    <label>
+      Highlight
+      <select v-model="highlight" class="input-compact">
+        <option v-for="(label, mode) in HIGHLIGHT_LABELS" :key="mode" :value="mode">{{ label }}</option>
+      </select>
+    </label>
+    <label>
+      Text outline
+      <select v-model="outline" class="input-compact">
+        <option v-for="(label, width) in OUTLINE_LABELS" :key="width" :value="width">{{ label }}</option>
+      </select>
+    </label>
+    <p class="settings-note">These settings apply for everyone in this room.</p>
+  </section>
+</template>
+
+<style scoped>
+.settings {
+  margin: 0.25rem 1rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.9em;
+}
+
+.settings label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.settings label + label {
+  margin-top: 0.6rem;
+}
+
+.settings input[type='checkbox'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--accent);
+}
+
+.settings select {
+  margin-left: auto;
+}
+
+.settings-note {
+  margin: 0.6rem 0 0;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+</style>

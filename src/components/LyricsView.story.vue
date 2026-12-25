@@ -5,14 +5,8 @@ import { DUET_LINES, GROUP_SINGERS, makeDemoKfn } from '../demo/demoSong'
 import { parseKfn } from '../kfn/parseKfn'
 import type { LyricsStyle } from '../kfn/parseSongIni'
 import { loadSong } from '../kfn/song'
-import {
-  HIGHLIGHT_MODES,
-  LEAD_IN_STEPS,
-  OUTLINE_WIDTHS,
-  type HighlightMode,
-  type OutlineWidth,
-} from '../shared/protocol'
-import { DEFAULT_SETTINGS } from '../shared/session'
+import { HIGHLIGHT_MODES, OUTLINE_WIDTHS, type HighlightMode, type OutlineWidth } from '../shared/protocol'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const timeline = loadSong(parseKfn(makeDemoKfn())).lyrics[0]!.timeline
 const firstLineStart = timeline.lines.find((l) => l.syllables.length)?.start ?? 0
@@ -26,7 +20,7 @@ const state = reactive({
   fontScale: 0.3,
   compact: false,
   ball: true,
-  leadInMs: DEFAULT_SETTINGS.leadInMs as number,
+  leadInMs: DEFAULT_SETTINGS.leadInMs,
   highlight: 'wipe' as HighlightMode,
   outline: 'normal' as OutlineWidth,
   frameWidth: 3,
@@ -79,7 +73,7 @@ const multi = [
     playing: true,
     seekMs: 0,
     ball: true,
-    leadInMs: DEFAULT_SETTINGS.leadInMs as number,
+    leadInMs: DEFAULT_SETTINGS.leadInMs,
     highlight: 'wipe' as HighlightMode,
   }),
 }))
@@ -105,7 +99,6 @@ const fonts = ['Arial', 'Verdana', 'Georgia', 'Trebuchet MS', 'Courier New', 'Co
   label: f,
   value: f,
 }))
-const leadIns = LEAD_IN_STEPS.map((ms) => ({ label: ms ? `${ms / 1000} s` : 'Always', value: ms }))
 const highlights = HIGHLIGHT_MODES.map((m) => ({ label: m, value: m }))
 const outlines = OUTLINE_WIDTHS.map((w) => ({ label: w, value: w }))
 const alignments = ['left', 'center', 'right'].map((a) => ({ label: a, value: a }))
@@ -136,7 +129,7 @@ const motions = [
       <template #controls>
         <HstCheckbox v-model="state.playing" title="Playing" />
         <HstCheckbox v-model="state.ball" title="Bouncing ball" />
-        <HstSelect v-model="state.leadInMs" title="Show lyrics ahead" :options="leadIns" />
+        <HstNumber v-model="state.leadInMs" title="Show lyrics ahead (ms, 0 = always)" :step="500" />
         <HstButtonGroup v-model="state.highlight" title="Highlight" :options="highlights" />
         <HstButtonGroup v-model="state.outline" title="Outline" :options="outlines" />
         <HstSlider v-model="state.frameWidth" title="FrameType level" :min="0" :max="6" :step="1" />
@@ -175,7 +168,7 @@ const motions = [
       <template #controls>
         <p class="note">{{ d.note }}</p>
         <HstCheckbox v-model="d.state.playing" title="Playing" />
-        <HstSelect v-model="d.state.leadInMs" title="Show lyrics ahead" :options="leadIns" />
+        <HstNumber v-model="d.state.leadInMs" title="Show lyrics ahead (ms, 0 = always)" :step="500" />
         <HstButtonGroup v-model="d.state.highlight" title="Highlight" :options="highlights" />
         <HstCheckbox v-model="d.state.ball" title="Bouncing ball" />
         <HstSlider v-model="d.state.seekMs" title="Jump to (ms)" :min="0" :max="d.endMs" :step="100" />

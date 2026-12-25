@@ -1,18 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { openDb } from '../../server/db/database'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseCommand, SessionHub } from '../../server/hub'
-import { SettingsRepository } from '../../server/settings'
 import { SongRepository } from '../../server/songs'
 import type { ServerMessage } from '../../src/shared/protocol'
+import { dbWithSongs } from './helpers'
 
-function setup() {
-  const db = openDb(':memory:')
-  db.prepare(
-    `INSERT INTO songs (id, path, category, title, artist, album, size, mtime_ms, indexed_at)
-     VALUES ('s1', 'A/one.kfn', 'A', 'One', 'Artist', '', 1, 1, 1), ('s2', 'A/two.kfn', 'A', 'Two', '', '', 1, 1, 1)`,
-  ).run()
+function setup(now: () => number = () => 42) {
   let n = 0
-  const hub = new SessionHub(new SongRepository(db), { newId: () => `item${++n}`, now: () => 42 })
+  const hub = new SessionHub(new SongRepository(dbWithSongs()), { newId: () => `item${++n}`, now })
   const client = () => {
     const inbox: ServerMessage[] = []
     const c = hub.connect((json) => inbox.push(JSON.parse(json) as ServerMessage))
@@ -43,19 +37,21 @@ describe('parseCommand', () => {
     expect(() => parseCommand('{"type":"setSpeed","rate":"fast"}')).toThrow(/rate/)
     expect(() => parseCommand('{"type":"seekBy","deltaMs":null}')).toThrow(/deltaMs/)
     expect(() => parseCommand('{"type":"setBall","itemId":"a","enabled":"yes"}')).toThrow(/enabled/)
-    expect(() => parseCommand('{"type":"setAutoSkip"}')).toThrow(/enabled/)
-    expect(parseCommand('{"type":"setLeadIn","ms":2000}')).toEqual({ type: 'setLeadIn', ms: 2000 })
-    expect(() => parseCommand('{"type":"setLeadIn"}')).toThrow(/ms/)
-    expect(parseCommand('{"type":"setHighlight","mode":"instant"}')).toEqual({
-      type: 'setHighlight',
-      mode: 'instant',
+    expect(parseCommand('{"type":"updateSettings","settings":{"leadInMs":2000,"outline":"thick"}}')).toEqual({
+      type: 'updateSettings',
+      settings: { leadInMs: 2000, outline: 'thick' },
     })
-    expect(() => parseCommand('{"type":"setHighlight","mode":"sparkly"}')).toThrow(/mode/)
-    expect(parseCommand('{"type":"setOutline","width":"thick"}')).toEqual({
-      type: 'setOutline',
-      width: 'thick',
-    })
-    expect(() => parseCommand('{"type":"setOutline","width":"huge"}')).toThrow(/width/)
+    for (const settings of [
+      '{"outline":"huge"}',
+      '{"breakMs":-1}',
+      '{"breakMs":3600001}',
+      '{"breakMs":"5"}',
+      '{"nope":1}',
+      'null',
+      '{"toString":1}',
+    ]) {
+      expect(() => parseCommand(`{"type":"updateSettings","settings":${settings}}`)).toThrow(/Invalid/)
+    }
     expect(parseCommand('{"type":"skipInterlude"}')).toEqual({ type: 'skipInterlude' })
     expect(parseCommand('{"type":"enqueue","songId":"s","ball":false}')).toMatchObject({ ball: false })
     const progress = parseCommand('{"type":"progress","itemId":"a","positionMs":1}')
@@ -164,23 +160,31 @@ describe('SessionHub', () => {
     ctx.hub.handle(a.c, JSON.stringify({ type: 'pause' }))
     expect(a.inbox).toHaveLength(1)
   })
-})
 
-describe('SessionHub settings', () => {
-  it('saves settings changes and starts from the saved ones', () => {
-    const db = openDb(':memory:')
-    const songs = new SongRepository(db)
-    const hub = new SessionHub(songs, { settings: new SettingsRepository(db) })
-    const remote = hub.connect(() => {})
-    hub.handle(remote, JSON.stringify({ type: 'setAutoSkip', enabled: true }))
-    hub.handle(remote, JSON.stringify({ type: 'setLeadIn', ms: 8000 }))
-    hub.handle(remote, JSON.stringify({ type: 'setOutline', width: 'thin' }))
-    const restarted = new SessionHub(songs, { settings: new SettingsRepository(db) })
-    expect(restarted.state.settings).toEqual({
-      autoSkipInterludes: true,
-      leadInMs: 8000,
-      highlight: 'wipe',
-      outline: 'thin',
-    })
+  it('starts the next song by itself when a break is over, but not while it is on hold', () => {
+    vi.useFakeTimers()
+    try {
+      const { hub, client } = setup(Date.now)
+      const screen = client()
+      const send = (command: object) => hub.handle(screen.c, JSON.stringify(command))
+      send({ type: 'hello', role: 'screen' })
+      send({ type: 'updateSettings', settings: { breakMs: 10_000 } })
+      for (const songId of ['s1', 's2', 's1']) send({ type: 'enqueue', songId })
+
+      send({ type: 'ended', itemId: 'item1' })
+      vi.advanceTimersByTime(9_999)
+      expect(hub.state.status).toBe('break')
+      vi.advanceTimersByTime(1)
+      expect(screen.last()).toMatchObject({ state: { status: 'loading', current: { id: 'item2' } } })
+
+      send({ type: 'ended', itemId: 'item2' })
+      send({ type: 'holdBreak' })
+      vi.advanceTimersByTime(60 * 60_000)
+      expect(hub.state.status).toBe('break')
+      send({ type: 'resume' })
+      expect(hub.state.current?.id).toBe('item3')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

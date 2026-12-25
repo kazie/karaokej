@@ -2,10 +2,10 @@
 import { reactive, shallowRef } from 'vue'
 import PlayerDemo from '../demo/PlayerDemo.vue'
 import { speedLabel } from '../format'
-import { DEFAULT_SETTINGS, nextRequest } from '../shared/session'
+import { nextRequest } from '../shared/session'
+import { DEFAULT_SETTINGS } from '../shared/settings'
 import {
   HIGHLIGHT_MODES,
-  LEAD_IN_STEPS,
   OUTLINE_WIDTHS,
   SEEK_STEP_MS,
   SPEED_STEPS,
@@ -21,13 +21,12 @@ const state = reactive({
   paused: true,
   ball: true,
   autoSkip: false,
-  leadInMs: DEFAULT_SETTINGS.leadInMs as number,
+  leadInMs: DEFAULT_SETTINGS.leadInMs,
   highlight: 'wipe' as HighlightMode,
   outline: DEFAULT_SETTINGS.outline as OutlineWidth,
   playbackRate: 1,
   request: null as PlaybackRequest | null,
 })
-const leadIns = LEAD_IN_STEPS.map((ms) => ({ label: ms ? `${ms / 1000} s` : 'Always', value: ms }))
 const highlights = HIGHLIGHT_MODES.map((m) => ({ label: m, value: m }))
 const outlines = OUTLINE_WIDTHS.map((w) => ({ label: w, value: w }))
 const speeds = SPEED_STEPS.map((s) => ({ label: speedLabel(s), value: s }))
@@ -56,7 +55,7 @@ function onFile(event: Event): void {
         <HstCheckbox v-model="state.paused" title="Paused" />
         <HstCheckbox v-model="state.ball" title="Bouncing ball" />
         <HstCheckbox v-model="state.autoSkip" title="Auto-skip long interludes" />
-        <HstSelect v-model="state.leadInMs" title="Show lyrics ahead" :options="leadIns" />
+        <HstNumber v-model="state.leadInMs" title="Show lyrics ahead (ms, 0 = always)" :step="500" />
         <HstButtonGroup v-model="state.highlight" title="Highlight" :options="highlights" />
         <HstButtonGroup v-model="state.outline" title="Outline" :options="outlines" />
         <HstSelect v-model="state.playbackRate" title="Speed" :options="speeds" />
@@ -85,7 +84,7 @@ function onFile(event: Event): void {
           up with the countdown, and each singer's band stays empty until shortly before their turn.
         </p>
         <HstCheckbox v-model="state.paused" title="Paused" />
-        <HstSelect v-model="state.leadInMs" title="Show lyrics ahead" :options="leadIns" />
+        <HstNumber v-model="state.leadInMs" title="Show lyrics ahead (ms, 0 = always)" :step="500" />
         <HstButtonGroup v-model="state.highlight" title="Highlight" :options="highlights" />
         <HstButtonGroup v-model="state.outline" title="Outline" :options="outlines" />
         <HstCheckbox v-model="state.ball" title="Bouncing ball" />
@@ -102,7 +101,7 @@ function onFile(event: Event): void {
           singers with lines on screen get a band, labelled with their name.
         </p>
         <HstCheckbox v-model="state.paused" title="Paused" />
-        <HstSelect v-model="state.leadInMs" title="Show lyrics ahead" :options="leadIns" />
+        <HstNumber v-model="state.leadInMs" title="Show lyrics ahead (ms, 0 = always)" :step="500" />
         <HstButtonGroup v-model="state.outline" title="Outline" :options="outlines" />
         <HstButton @click="send({ kind: 'restart' })">Restart</HstButton>
       </template>

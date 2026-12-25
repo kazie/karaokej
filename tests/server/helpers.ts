@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createApp, type AppDeps } from '../../server/app'
 import { openDb } from '../../server/db/database'
-import { SessionHub } from '../../server/hub'
 import { Indexer } from '../../server/indexer'
+import { RoomRegistry } from '../../server/rooms'
+import { RoomStore } from '../../server/roomStore'
 import { SongRepository } from '../../server/songs'
 import { buildKfn, songIniText } from '../../src/kfn/buildKfn'
 import { KfnEntryType } from '../../src/kfn/parseKfn'
@@ -40,20 +41,31 @@ export function tempLibrary() {
   }
 }
 
+/** An in-memory database with the songs s1 ("One") and s2 ("Two"). */
+export function dbWithSongs() {
+  const db = openDb(':memory:')
+  db.prepare(
+    `INSERT INTO songs (id, path, category, title, artist, album, size, mtime_ms, indexed_at)
+     VALUES ('s1', 'A/one.kfn', 'A', 'One', 'Artist', '', 1, 1, 1), ('s2', 'A/two.kfn', 'A', 'Two', '', '', 1, 1, 1)`,
+  ).run()
+  return db
+}
+
 /** An indexed in-memory app over `root`, as server/index.ts wires it. */
 export async function createTestApp(root: string, overrides: Partial<AppDeps> = {}) {
   const db = openDb(':memory:')
   const songs = new SongRepository(db)
   const indexer = new Indexer({ db, songs, root })
   await indexer.scan()
+  const rooms = new RoomRegistry({ songs, store: new RoomStore(db) })
   const app = createApp({
     db,
     songs,
     indexer,
-    hub: new SessionHub(songs),
+    rooms,
     libraryRoot: root,
     publicUrl: null,
     ...overrides,
   })
-  return { app, db, songs, indexer }
+  return { app, db, songs, indexer, rooms }
 }

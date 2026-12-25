@@ -55,4 +55,15 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX songs_by_subcategory
     ON songs (category, subcategory, artist COLLATE NOCASE, title COLLATE NOCASE);
   `,
+  /* 4: rooms, each with its session as JSON; the settings so far become the main room's */ `
+  CREATE TABLE rooms (
+    code TEXT PRIMARY KEY,
+    session TEXT NOT NULL,
+    last_active_at INTEGER NOT NULL
+  );
+  INSERT INTO rooms (code, session, last_active_at)
+    SELECT 'main', json_object('settings', json_group_object(key, json(value))), 0
+    FROM settings WHERE json_valid(value);
+  DROP TABLE settings;
+  `,
 ]

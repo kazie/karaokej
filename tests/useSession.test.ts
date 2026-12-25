@@ -2,7 +2,10 @@ import { effectScope, type EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSession } from '../src/composables/useSession'
 import type { ClientCommand, QueueItem, ServerMessage, SessionState } from '../src/shared/protocol'
+import { MAIN_ROOM, REFUSAL_CLOSE_CODES } from '../src/shared/rooms'
 import { initialState } from '../src/shared/session'
+
+const stateWith = (patch: Partial<SessionState>): SessionState => ({ ...initialState(), ...patch })
 
 /** Minimal browser WebSocket stand-in that records traffic. */
 class FakeSocket {
@@ -14,7 +17,7 @@ class FakeSocket {
   sent: ClientCommand[] = []
   onopen: (() => void) | null = null
   onmessage: ((e: { data: string }) => void) | null = null
-  onclose: (() => void) | null = null
+  onclose: ((e: { code: number }) => void) | null = null
   onerror: (() => void) | null = null
   constructor(readonly url: string) {
     FakeSocket.all.push(this)
@@ -33,9 +36,12 @@ class FakeSocket {
   receive(message: ServerMessage) {
     this.onmessage?.({ data: JSON.stringify(message) })
   }
-  drop() {
+  receiveState(patch: Partial<SessionState>, serverTime = Date.now()) {
+    this.receive({ type: 'state', state: stateWith(patch), serverTime })
+  }
+  drop(code = 1006) {
     this.readyState = FakeSocket.CLOSED
-    this.onclose?.()
+    this.onclose?.({ code })
   }
   types() {
     return this.sent.map((c) => c.type)
@@ -49,7 +55,6 @@ const item = (id: string): QueueItem => ({
   ball: true,
   song: { id: `s-${id}`, title: id, artist: '', album: '', category: '', subcategory: '', path: '' },
 })
-const stateWith = (patch: Partial<SessionState>): SessionState => ({ ...initialState(), ...patch })
 
 let scope: EffectScope
 let doc: EventTarget & { visibilityState: string }
@@ -73,15 +78,15 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const start = (role: 'screen' | 'remote') => scope.run(() => useSession(role))!
+const start = (role: 'screen' | 'remote') => scope.run(() => useSession(role, MAIN_ROOM))!
 
 describe('useSession', () => {
   it('says hello on connect and exposes state', () => {
     const s = start('remote')
-    expect(latest().url).toBe('ws://karaoke.lan:3000/ws')
+    expect(latest().url).toBe('ws://karaoke.lan:3000/ws?room=main')
     latest().open()
     expect(latest().sent).toEqual([{ type: 'hello', role: 'remote' }])
-    latest().receive({ type: 'state', state: stateWith({ screens: 1 }) })
+    latest().receiveState({ screens: 1 })
     expect(s.connected.value).toBe(true)
     expect(s.state.value?.screens).toBe(1)
   })
@@ -107,7 +112,7 @@ describe('useSession', () => {
     const s = start('screen')
     const first = latest()
     first.open()
-    first.receive({ type: 'state', state: stateWith({ current: item('a'), status: 'playing' }) })
+    first.receiveState({ current: item('a'), status: 'playing' })
 
     // The song ends while the network is down: the report is kept.
     first.drop()
@@ -125,14 +130,14 @@ describe('useSession', () => {
     ])
 
     // A silently lost message: the server still shows song a, so reconnecting re-sends `ended`.
-    second.receive({ type: 'state', state: stateWith({ current: item('a'), status: 'playing' }) })
+    second.receiveState({ current: item('a'), status: 'playing' })
     second.drop()
     vi.advanceTimersByTime(1000)
     latest().open()
     expect(latest().types()).toEqual(['hello', 'ended'])
 
     // Once the server moved on, nothing is re-sent.
-    latest().receive({ type: 'state', state: stateWith({ current: item('b'), status: 'loading' }) })
+    latest().receiveState({ current: item('b'), status: 'loading' })
     latest().drop()
     vi.advanceTimersByTime(2000)
     latest().open()
@@ -142,14 +147,14 @@ describe('useSession', () => {
   it('keeps `loaded` until the server leaves the loading status', () => {
     const s = start('screen')
     latest().open()
-    latest().receive({ type: 'state', state: stateWith({ current: item('a'), status: 'loading' }) })
+    latest().receiveState({ current: item('a'), status: 'loading' })
     s.report({ type: 'loaded', itemId: 'a', durationMs: 1000 })
-    latest().receive({ type: 'state', state: stateWith({ current: item('a'), status: 'loading' }) })
+    latest().receiveState({ current: item('a'), status: 'loading' })
     latest().drop()
     vi.advanceTimersByTime(500)
     latest().open()
     expect(latest().types()).toEqual(['hello', 'loaded'])
-    latest().receive({ type: 'state', state: stateWith({ current: item('a'), status: 'playing' }) })
+    latest().receiveState({ current: item('a'), status: 'playing' })
     latest().drop()
     vi.advanceTimersByTime(1000)
     latest().open()
@@ -170,6 +175,25 @@ describe('useSession', () => {
     expect(ws.readyState).toBe(FakeSocket.CLOSED)
     vi.advanceTimersByTime(500)
     expect(FakeSocket.all).toHaveLength(2)
+  })
+
+  it("shows the end of a break on this device's clock", () => {
+    const s = start('remote')
+    latest().open()
+    // The server's clock is an hour ahead; the break has 10 s left.
+    const serverTime = Date.now() + 60 * 60_000
+    latest().receiveState({ status: 'break', breakEndsAt: serverTime + 10_000 }, serverTime)
+    expect(s.state.value?.breakEndsAt).toBe(Date.now() + 10_000)
+  })
+
+  it.each(['not-found', 'password'] as const)('gives up when the room refuses it: %s', (reason) => {
+    const s = start('remote')
+    latest().open()
+    latest().drop(REFUSAL_CLOSE_CODES[reason])
+    expect(s.refused.value).toBe(reason)
+    vi.advanceTimersByTime(60_000)
+    win.dispatchEvent(new Event('online'))
+    expect(FakeSocket.all).toHaveLength(1)
   })
 
   it('retries a connection attempt that hangs', () => {

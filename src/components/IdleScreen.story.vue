@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import IdleScreen from './IdleScreen.vue'
+import { DEMO_ROOM } from '../demo/fakeBackend'
 import type { QueueItem, ScanStatus } from '../shared/protocol'
+import { MAIN_ROOM, roomPath } from '../shared/rooms'
 
 const song = (id: string, title: string, artist: string) => ({
   id,
@@ -24,19 +26,24 @@ const scan: ScanStatus = {
   lastFinishedAt: null,
   lastError: null,
 }
-const url = 'http://karaokej.local:3000/remote'
+const homeUrl = 'http://karaokej.local:3000'
+const room = { room: DEMO_ROOM, homeUrl, url: homeUrl + roomPath(DEMO_ROOM, 'remote') }
+const mainRoom = { room: MAIN_ROOM, homeUrl, url: homeUrl + roomPath(MAIN_ROOM, 'remote') }
 </script>
 
 <template>
   <Story title="Screen/IdleScreen" :layout="{ type: 'single', iframe: true }">
     <Variant title="Empty">
-      <div class="frame"><IdleScreen :url="url" :queue="[]" /></div>
+      <div class="frame"><IdleScreen v-bind="room" :queue="[]" /></div>
+    </Variant>
+    <Variant title="Main room">
+      <div class="frame"><IdleScreen v-bind="mainRoom" :queue="[]" /></div>
     </Variant>
     <Variant title="With queue">
-      <div class="frame"><IdleScreen :url="url" :queue="queue" /></div>
+      <div class="frame"><IdleScreen v-bind="room" :queue="queue" /></div>
     </Variant>
     <Variant title="Indexing and loading">
-      <div class="frame"><IdleScreen :url="url" :queue="queue" :scan="scan" loading="First Song" /></div>
+      <div class="frame"><IdleScreen v-bind="room" :queue="queue" :scan="scan" loading="First Song" /></div>
     </Variant>
   </Story>
 </template>

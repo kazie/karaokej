@@ -1,11 +1,25 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteLocation } from 'vue-router'
+import { MAIN_ROOM, parseRoomCode, roomPath } from './shared/rooms'
+
+const roomOf = (to: RouteLocation) => parseRoomCode(String(to.params.room))
+/** Hand the view its room; the guard below has checked that the code is well formed. */
+const roomProps = (to: RouteLocation) => ({ room: roomOf(to) })
+const checkRoom = (to: RouteLocation) => (roomOf(to) ? true : '/')
+
+const HomeView = () => import('./views/HomeView.vue')
+const RoomView = () => import('./views/RoomView.vue')
+const RemoteView = () => import('./views/RemoteView.vue')
+const ScreenView = () => import('./views/ScreenView.vue')
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', redirect: '/remote' },
-    { path: '/remote', component: () => import('./views/RemoteView.vue') },
-    { path: '/screen', component: () => import('./views/ScreenView.vue') },
-    { path: '/:pathMatch(.*)*', redirect: '/remote' },
+    { path: '/', component: HomeView },
+    { path: roomPath(MAIN_ROOM, 'remote'), component: RemoteView, props: { room: MAIN_ROOM } },
+    { path: roomPath(MAIN_ROOM, 'screen'), component: ScreenView, props: { room: MAIN_ROOM } },
+    { path: '/r/:room', component: RoomView, props: roomProps, beforeEnter: checkRoom },
+    { path: '/r/:room/remote', component: RemoteView, props: roomProps, beforeEnter: checkRoom },
+    { path: '/r/:room/screen', component: ScreenView, props: roomProps, beforeEnter: checkRoom },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

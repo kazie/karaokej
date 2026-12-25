@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { songId } from '../../server/indexer'
 import { parseKfn } from '../../src/kfn/parseKfn'
-import type { CategoryCount, ServerInfo, SongPage } from '../../src/shared/protocol'
+import type { CategoryCount, NewRoom, ServerInfo, SessionState, SongPage } from '../../src/shared/protocol'
+import { isRoomCode, ROOM_HEADER } from '../../src/shared/rooms'
+import { DEFAULT_SETTINGS } from '../../src/shared/settings'
 import { createTestApp, kfnBytes, tempLibrary } from './helpers'
 
 const lib = tempLibrary()
@@ -16,7 +18,11 @@ beforeAll(async () => {
   lib.write('Jul/Snow.kfn', kfnBytes('Snow'))
   lib.write('Jul/Tomte/Bells.kfn', kfnBytes('Bells'))
   writeFileSync(join(staticDir, 'index.html'), '<title>Karaokej</title>')
-  ;({ app } = await createTestApp(lib.root, { publicUrl: 'http://karaoke.local', staticDir }))
+  ;({ app } = await createTestApp(lib.root, {
+    publicUrl: 'http://karaoke.local',
+    staticDir,
+    adminToken: 'secret',
+  }))
 })
 
 afterAll(() => {
@@ -25,6 +31,7 @@ afterAll(() => {
 })
 
 const get = (path: string) => app.request(path)
+const json = { 'Content-Type': 'application/json' }
 
 describe('REST API', () => {
   it('reports health and info', async () => {
@@ -34,6 +41,7 @@ describe('REST API', () => {
 
     expect((await (await get('/api/info')).json()) as ServerInfo).toEqual({
       publicUrl: 'http://karaoke.local',
+      needsPassword: false,
     })
   })
 
@@ -103,13 +111,133 @@ describe('REST API', () => {
     }
   })
 
-  it('starts a rescan', async () => {
-    const res = await app.request('/api/library/rescan', { method: 'POST' })
-    expect(res.status).toBe(202)
+  it('starts a rescan only with the admin token', async () => {
+    const rescan = (headers = {}) => app.request('/api/library/rescan', { method: 'POST', headers })
+    expect((await rescan()).status).toBe(401)
+    expect((await rescan({ Authorization: 'Bearer wrong' })).status).toBe(401)
+    expect((await rescan({ Authorization: 'Bearer secret' })).status).toBe(202)
+  })
+
+  it('has no rescan endpoint when no admin token is configured', async () => {
+    const { app: open } = await createTestApp(lib.root)
+    expect((await open.request('/api/library/rescan', { method: 'POST' })).status).toBe(404)
+  })
+
+  it('starts a room with the given settings, ignoring invalid ones', async () => {
+    const { app: other, rooms } = await createTestApp(lib.root)
+    const settingsAfter = async (body?: string) => {
+      const res = await other.request('/api/rooms', { method: 'POST', body, headers: json })
+      expect(res.status).toBe(201)
+      const messages: string[] = []
+      rooms.join(((await res.json()) as NewRoom).room, (json) => messages.push(json))
+      return (JSON.parse(messages[0]!) as { state: SessionState }).state.settings
+    }
+    expect(await settingsAfter('{"settings":{"breakMs":42000,"outline":"huge"}}')).toEqual({
+      ...DEFAULT_SETTINGS,
+      breakMs: 42_000,
+    })
+    for (const body of [undefined, 'not json', 'null', '{}']) {
+      expect(await settingsAfter(body)).toEqual(DEFAULT_SETTINGS)
+    }
+    const huge = await other.request('/api/rooms', {
+      method: 'POST',
+      body: 'x'.repeat(20_000),
+      headers: json,
+    })
+    expect(huge.status).toBe(413)
+  })
+
+  it('does not let other websites create rooms through a visitor', async () => {
+    const res = await app.request('/api/rooms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: '{}',
+    })
+    expect(res.status).toBe(415)
+  })
+
+  it('creates a different room each time', async () => {
+    const create = async () => {
+      const res = await app.request('/api/rooms', { method: 'POST', headers: json })
+      expect(res.status).toBe(201)
+      return ((await res.json()) as NewRoom).room
+    }
+    const [a, b] = [await create(), await create()]
+    expect(isRoomCode(a)).toBe(true)
+    expect(a).not.toBe(b)
+  })
+
+  describe('with a site password', () => {
+    let locked: Awaited<ReturnType<typeof createTestApp>>
+    beforeAll(async () => {
+      locked = await createTestApp(lib.root, { password: 'sing along' })
+    })
+    const request = (path: string, init?: RequestInit) => locked.app.request(path, init)
+    const login = (password: unknown) =>
+      request('/api/login', { method: 'POST', body: JSON.stringify({ password }) })
+    const library = ['/api/songs', `/api/songs/${songId('Anime/We Are.kfn')}/file`, '/api/categories']
+
+    it('keeps strangers from creating rooms and from the library', async () => {
+      expect((await request('/api/rooms', { method: 'POST' })).status).toBe(401)
+      for (const path of library) {
+        expect((await request(path)).status).toBe(403)
+        // Naming the main room, or one that doesn't exist, is no way in.
+        for (const room of ['main', 'ABCDEFGH', '']) {
+          expect((await request(path, { headers: { [ROOM_HEADER]: room } })).status).toBe(403)
+        }
+      }
+      expect(await (await request('/api/info')).json()).toMatchObject({ needsPassword: true })
+      expect((await request('/api/health')).status).toBe(200)
+    })
+
+    it('rejects wrong passwords and made-up cookies', async () => {
+      for (const wrong of ['', 'sing', 'Sing along', null, 1]) {
+        const res = await login(wrong)
+        expect(res.status).toBe(401)
+        expect(res.headers.get('set-cookie')).toBeNull()
+      }
+      const headers = { Cookie: 'karaokej-host=sing along' }
+      expect((await request('/api/rooms', { method: 'POST', headers })).status).toBe(401)
+    })
+
+    it('lets hosts in after logging in, and their guests with the room code alone', async () => {
+      const res = await login('sing along')
+      expect(res.status).toBe(204)
+      const cookie = res.headers.get('set-cookie')!
+      expect(cookie).toMatch(/HttpOnly/)
+      expect(cookie).not.toContain('sing')
+      const headers = { Cookie: cookie.split(';')[0]! }
+      expect(await (await request('/api/info', { headers })).json()).toMatchObject({ needsPassword: false })
+      for (const path of library) expect((await request(path, { headers })).status).toBe(200)
+
+      const created = await request('/api/rooms', { method: 'POST', headers: { ...headers, ...json } })
+      const { room } = (await created.json()) as NewRoom
+      for (const path of library) {
+        expect((await request(path, { headers: { [ROOM_HEADER]: room } })).status).toBe(200)
+      }
+    })
+
+    it('keeps an HTTPS login apart from one over HTTP, and accepts both', async () => {
+      const res = await request('/api/login', {
+        method: 'POST',
+        body: '{"password":"sing along"}',
+        headers: { 'X-Forwarded-Proto': 'https' },
+      })
+      const secure = res.headers.get('set-cookie')!
+      const plain = (await login('sing along')).headers.get('set-cookie')!
+      expect(secure).toMatch(/; Secure/)
+      expect(plain).not.toMatch(/; Secure/)
+      // Browsers don't let a plain cookie replace a secure one of the same name.
+      expect(secure.split('=')[0]).not.toBe(plain.split('=')[0])
+      for (const cookie of [secure, plain]) {
+        const info = await request('/api/info', { headers: { Cookie: cookie.split(';')[0]! } })
+        expect(await info.json()).toMatchObject({ needsPassword: false })
+      }
+    })
   })
 
   it('serves the SPA for client routes', async () => {
-    for (const path of ['/', '/screen', '/remote']) {
+    for (const path of ['/', '/screen', '/remote', '/r/ABCDEFGH/remote']) {
       const res = await get(path)
       expect(res.status).toBe(200)
       expect(await res.text()).toContain('Karaokej')

@@ -1,3 +1,4 @@
+@import '@fontsource/atkinson-hyperlegible-mono/latin-700.css';
 @import './tokens.css';
 
 /* Page-level base styles for the app (and story previews). */
@@ -23,4 +24,8 @@ body {
 button {
   font: inherit;
   color: inherit;
+}
+
+a {
+  color: var(--accent);
 }

@@ -1,9 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-  HIGHLIGHT_MODES,
-  isOneOf,
   MAX_SINGER_LENGTH,
-  OUTLINE_WIDTHS,
   SCREEN_COMMANDS,
   type ClientCommand,
   type ClientRole,
@@ -12,7 +9,8 @@ import {
   type SessionState,
 } from '../src/shared/protocol'
 import { initialState, reduce, type SessionAction } from '../src/shared/session'
-import type { SettingsRepository } from './settings'
+import { readSettings } from '../src/shared/settings'
+import { needsSaving } from './roomStore'
 import { toSong, type SongRepository } from './songs'
 
 export interface HubClient {
@@ -37,15 +35,6 @@ const num = (v: unknown, field: string): number => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new CommandError(`Invalid ${field}`)
   return v
 }
-/** A check that the value is one of `values`. */
-const oneOf =
-  <T>(values: readonly T[]) =>
-  (v: unknown, field: string): T => {
-    if (!isOneOf(values, v)) throw new CommandError(`Invalid ${field}`)
-    return v
-  }
-const highlightMode = oneOf(HIGHLIGHT_MODES)
-const outlineWidth = oneOf(OUTLINE_WIDTHS)
 /** Validate an optional field: absent is fine, present must pass `check`. */
 const optional = <T>(v: unknown, check: (v: unknown, field: string) => T, field: string): T | undefined =>
   v === undefined ? undefined : check(v, field)
@@ -80,20 +69,18 @@ export function parseCommand(raw: string): ClientCommand {
       return { type: 'seekBy', deltaMs: num(msg.deltaMs, 'deltaMs') }
     case 'setSpeed':
       return { type: 'setSpeed', rate: num(msg.rate, 'rate') }
-    case 'setAutoSkip':
-      return { type: 'setAutoSkip', enabled: bool(msg.enabled, 'enabled') }
-    case 'setLeadIn':
-      return { type: 'setLeadIn', ms: num(msg.ms, 'ms') }
-    case 'setHighlight':
-      return { type: 'setHighlight', mode: highlightMode(msg.mode, 'mode') }
-    case 'setOutline':
-      return { type: 'setOutline', width: outlineWidth(msg.width, 'width') }
+    case 'updateSettings': {
+      const { valid, invalid } = readSettings(msg.settings)
+      if (invalid.length) throw new CommandError(`Invalid ${invalid.join(', ')}`)
+      return { type: 'updateSettings', settings: valid }
+    }
     case 'setBall':
       return { type: 'setBall', itemId: str(msg.itemId, 'itemId'), enabled: bool(msg.enabled, 'enabled') }
     case 'ping':
     case 'skipInterlude':
     case 'skip':
     case 'pause':
+    case 'holdBreak':
     case 'resume':
     case 'restart':
       return { type: msg.type }
@@ -121,35 +108,48 @@ export function parseCommand(raw: string): ClientCommand {
   }
 }
 
-/** Owns the shared session and fans state out to every connected client. */
 export interface SessionHubOptions {
-  /** Where session settings are kept across restarts; in memory only when absent. */
-  settings?: SettingsRepository
+  /** The session to continue, e.g. from before a restart. */
+  state?: SessionState
+  /** Called when something worth keeping across restarts has changed. */
+  onSave?: (state: SessionState) => void
   newId?: () => string
   now?: () => number
 }
 
+/** Owns one room's session and fans state out to every client connected to it. */
 export class SessionHub {
   state: SessionState
   private readonly clients = new Set<HubClient>()
-  private readonly settings: SettingsRepository | undefined
+  private readonly onSave: SessionHubOptions['onSave']
   private readonly newId: () => string
   private readonly now: () => number
+  private breakTimer: NodeJS.Timeout | undefined
 
   constructor(
     private readonly songs: SongRepository,
-    { settings, newId = randomUUID, now = Date.now }: SessionHubOptions = {},
+    { state = initialState(), onSave, newId = randomUUID, now = Date.now }: SessionHubOptions = {},
   ) {
-    this.settings = settings
+    this.onSave = onSave
     this.newId = newId
     this.now = now
-    this.state = initialState(settings?.load())
+    this.state = state
+    this.scheduleBreakEnd()
+  }
+
+  get clientCount(): number {
+    return this.clients.size
+  }
+
+  /** Nobody is connected and no song is playing or waiting. */
+  get isEmpty(): boolean {
+    return !this.clients.size && !this.state.current && !this.state.queue.length
   }
 
   connect(send: HubClient['send']): HubClient {
     const client: HubClient = { role: 'remote', send }
     this.clients.add(client)
-    send(serialize({ type: 'state', state: this.state }))
+    send(this.stateMessage())
     return client
   }
 
@@ -203,13 +203,28 @@ export class SessionHub {
   }
 
   dispatch(action: SessionAction): void {
-    const next = reduce(this.state, action)
+    const next = reduce(this.state, action, this.now())
     if (next === this.state) return
-    if (next.settings !== this.state.settings) this.settings?.save(next.settings)
+    const previous = this.state
     this.state = next
+    if (needsSaving(previous, next)) this.onSave?.(next)
+    if (next.breakEndsAt !== previous.breakEndsAt) this.scheduleBreakEnd()
+    if (!this.clients.size) return
     // Serialize once for all clients.
-    const json = serialize({ type: 'state', state: next })
+    const json = this.stateMessage()
     for (const client of this.clients) client.send(json)
+  }
+
+  private stateMessage(): string {
+    return serialize({ type: 'state', state: this.state, serverTime: this.now() })
+  }
+
+  /** Start the next song when the current break is over; at once if that was during a restart. */
+  private scheduleBreakEnd(): void {
+    clearTimeout(this.breakTimer)
+    const { breakEndsAt } = this.state
+    if (breakEndsAt === null) return
+    this.breakTimer = setTimeout(() => this.dispatch({ type: 'breakOver' }), breakEndsAt - this.now())
   }
 
   private syncScreens(): void {
