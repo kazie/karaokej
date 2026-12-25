@@ -7,6 +7,7 @@ import {
   type ServerMessage,
   type SessionState,
 } from '../shared/protocol'
+import { refusalOf, type RoomCode, type RoomRefusal } from '../shared/rooms'
 
 const INITIAL_BACKOFF_MS = 500
 const MAX_BACKOFF_MS = 5_000
@@ -30,15 +31,23 @@ function reportSettled(report: ScreenCommand, state: SessionState): boolean {
   return false
 }
 
+/** Clocks of phones can be off by minutes, so times are converted to this device's clock. */
+function toLocalClock(state: SessionState, serverTime: number): SessionState {
+  if (state.breakEndsAt === null) return state
+  return { ...state, breakEndsAt: state.breakEndsAt + Date.now() - serverTime }
+}
+
 /**
- * Live connection to the shared karaoke session. Reconnects automatically,
+ * Live connection to a room's karaoke session. Reconnects automatically,
  * immediately when the page becomes visible again or the network returns
  * (phones sleep between songs), and detects silently dead sockets.
  */
-export function useSession(role: ClientRole) {
+export function useSession(role: ClientRole, room: RoomCode) {
   const state = shallowRef<SessionState | null>(null)
   const connected = ref(false)
   const error = ref<string | null>(null)
+  /** Why the server doesn't let us into the room, if it doesn't; there is no point in reconnecting then. */
+  const refused = ref<RoomRefusal | null>(null)
 
   let socket: WebSocket | null = null
   let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -90,13 +99,13 @@ export function useSession(role: ClientRole) {
     abandon(ws)
     socket = null
     connected.value = false
-    if (!disposed) scheduleRetry()
+    if (!disposed && !refused.value) scheduleRetry()
   }
 
   function connect(): void {
     clearTimers()
     abandon(socket)
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}`
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}?room=${room}`
     const ws = new WebSocket(url)
     socket = ws
     connectTimer = setTimeout(() => onDead(ws), CONNECT_TIMEOUT_MS)
@@ -117,7 +126,7 @@ export function useSession(role: ClientRole) {
       clearTimeout(pongTimer) // any message proves the connection is alive
       const message = JSON.parse(String(event.data)) as ServerMessage
       if (message.type === 'state') {
-        state.value = message.state
+        state.value = toLocalClock(message.state, message.serverTime)
         for (const [key, report] of pending) {
           if (reportSettled(report, message.state)) pending.delete(key)
         }
@@ -125,12 +134,15 @@ export function useSession(role: ClientRole) {
         error.value = message.message
       }
     }
-    ws.onclose = () => onDead(ws)
+    ws.onclose = (event) => {
+      refused.value = refusalOf(event.code)
+      onDead(ws)
+    }
   }
 
   /** Reconnect right away (e.g. after waking up), skipping any backoff. */
   function reconnectNow(): void {
-    if (disposed) return
+    if (disposed || refused.value) return
     backoff = INITIAL_BACKOFF_MS
     connect()
   }
@@ -169,5 +181,13 @@ export function useSession(role: ClientRole) {
     socket = null
   })
 
-  return { state, connected: readonly(connected), error, send, report, reconnectNow }
+  return {
+    state,
+    connected: readonly(connected),
+    error,
+    refused: readonly(refused),
+    send,
+    report,
+    reconnectNow,
+  }
 }

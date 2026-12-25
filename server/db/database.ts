@@ -45,7 +45,11 @@ export function openDb(path: string): Database {
   } catch (e) {
     throw new Error(`Cannot open database ${path} (is its directory writable?)`, { cause: e })
   }
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON')
+  // NORMAL: rooms are saved on every change, and syncing each write to disk would hold up all of them.
+  // A power cut can lose the last few changes, but can't damage the database.
+  db.exec(
+    'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON',
+  )
   migrate(db)
   return db
 }

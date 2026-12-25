@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/atkinson-hyperlegible-mono':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.13(hono@5.0.3)
@@ -774,6 +777,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource/atkinson-hyperlegible-mono@5.3.1':
+    resolution: {integrity: sha512-S+hQ0n4YYYihRpgrsIVri3syqkSVAnVEzJ1rSDoJ+rvjyL1JnRq3/105/h3qkqtCcLNcxY9cgX2txM8e+mt44g==}
 
   '@histoire/app@1.0.0-beta.7':
     resolution: {integrity: sha512-iVuAxnX6s9+415qYco1IeKVx7HM5qsju83xBOTOegbBb1gORrmRLX04jlEpnwSMnrOBsyOGzyD2GG3Y3ifJkIw==}
@@ -3607,6 +3613,8 @@ snapshots:
       '@floating-ui/core': 1.8.0
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource/atkinson-hyperlegible-mono@5.3.1': {}
 
   '@histoire/app@1.0.0-beta.7(typescript@6.0.3)(vite@7.3.8(@types/node@26.6.12)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))(vue@3.5.47(typescript@6.0.3))':
     dependencies:

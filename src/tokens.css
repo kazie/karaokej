@@ -19,6 +19,7 @@
   border-radius: 0.5rem;
   cursor: pointer;
   font-weight: 600;
+  text-decoration: none;
 }
 
 .btn-primary {
@@ -28,6 +29,35 @@
 
 .btn-secondary {
   background: var(--surface-2);
+  color: inherit;
+}
+
+.input,
+.input-compact {
+  border: 1px solid var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
+.input {
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.5rem;
+  background: var(--bg);
+  /* Phones zoom in on smaller text fields. */
+  font-size: max(16px, 1rem);
+}
+
+.input-compact {
+  padding: 0.3rem 0.5rem;
+  border-radius: calc(var(--radius) / 2);
+  background: var(--surface-2);
+}
+
+/* Room codes are read from a TV and typed by hand: a font made to keep similar characters apart. */
+.room-code {
+  font-family: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+  font-weight: 700;
+  letter-spacing: 0.06em;
 }
 
 /* <Transition name="fade">; views tune the speed with --fade-duration. */

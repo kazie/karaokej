@@ -1,5 +1,5 @@
 import { inject, provide, type InjectionKey } from 'vue'
-import { fetchSongFile, getCategories, getInfo, searchSongs } from './api'
+import { createRoom, fetchSongFile, getCategories, getInfo, login, searchSongs } from './api'
 import { useSession } from './composables/useSession'
 
 export type Session = ReturnType<typeof useSession>
@@ -10,6 +10,8 @@ export type Session = ReturnType<typeof useSession>
  */
 export interface KaraokeServices {
   connect: typeof useSession
+  createRoom: typeof createRoom
+  login: typeof login
   searchSongs: typeof searchSongs
   getCategories: typeof getCategories
   getInfo: typeof getInfo
@@ -18,6 +20,8 @@ export interface KaraokeServices {
 
 const realServices: KaraokeServices = {
   connect: useSession,
+  createRoom,
+  login,
   searchSongs,
   getCategories,
   getInfo,

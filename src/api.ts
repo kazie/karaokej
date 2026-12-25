@@ -1,16 +1,47 @@
-import type { CategoryCount, ServerInfo, SongPage } from './shared/protocol'
+import type { CategoryCount, NewRoom, NewRoomRequest, ServerInfo, SongPage } from './shared/protocol'
+import { ROOM_HEADER, roomPath, type RoomCode } from './shared/rooms'
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal })
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init)
+  if (!res.ok) throw new HttpError(res.status, `${res.status} ${res.statusText}`)
   return (await res.json()) as T
 }
 
+/** Shows the server which room is asking; it only opens the library to rooms when the site has a password. */
+const fromRoom = (room: RoomCode) => ({ [ROOM_HEADER]: room })
+
 export const getInfo = () => getJson<ServerInfo>('/api/info')
 
-export const getCategories = () => getJson<CategoryCount[]>('/api/categories')
+export async function createRoom(request: NewRoomRequest): Promise<RoomCode> {
+  const init = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  }
+  return (await getJson<NewRoom>('/api/rooms', init)).room
+}
+
+/** Enter the site password; the browser is then remembered. Returns whether it was right. */
+export async function login(password: string): Promise<boolean> {
+  const res = await fetch('/api/login', { method: 'POST', body: JSON.stringify({ password }) })
+  if (!res.ok && res.status !== 401) throw new Error(`${res.status} ${res.statusText}`)
+  return res.ok
+}
+
+export const getCategories = (room: RoomCode) =>
+  getJson<CategoryCount[]>('/api/categories', { headers: fromRoom(room) })
 
 export function searchSongs(
+  room: RoomCode,
   params: {
     q?: string
     /** `null`/omitted for all categories; `''` for songs in the library root. */
@@ -30,7 +61,7 @@ export function searchSongs(
   }
   if (params.offset) query.set('offset', String(params.offset))
   if (params.limit) query.set('limit', String(params.limit))
-  return getJson<SongPage>(`/api/songs?${query}`, signal)
+  return getJson<SongPage>(`/api/songs?${query}`, { signal, headers: fromRoom(room) })
 }
 
 /** Waits between download attempts; a short Wi-Fi drop shouldn't skip the song. */
@@ -50,22 +81,20 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-class HttpError extends Error {
-  constructor(readonly status: number) {
-    super(`Could not load song (${status})`)
-  }
-}
-
 /** Download a song, retrying network failures and server errors; 4xx (e.g. a deleted file) fails at once. */
 export async function fetchSongFile(
+  room: RoomCode,
   songId: string,
   signal?: AbortSignal,
   retryDelaysMs = SONG_RETRY_DELAYS_MS,
 ): Promise<ArrayBuffer> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(`/api/songs/${encodeURIComponent(songId)}/file`, { signal })
-      if (!res.ok) throw new HttpError(res.status)
+      const res = await fetch(`/api/songs/${encodeURIComponent(songId)}/file`, {
+        signal,
+        headers: fromRoom(room),
+      })
+      if (!res.ok) throw new HttpError(res.status, `Could not load song (${res.status})`)
       return await res.arrayBuffer()
     } catch (e) {
       const retryable = !(e instanceof HttpError && e.status < 500) && !signal?.aborted
@@ -76,7 +105,13 @@ export async function fetchSongFile(
   }
 }
 
-/** The URL phones should open: the configured public URL, else the screen's own origin. */
-export function remoteUrl(info: Pick<ServerInfo, 'publicUrl'> | null, location: Location): string {
-  return `${info?.publicUrl ?? location.origin}/remote`
-}
+/** Where phones reach the app: the configured public URL, else the address this page was opened on. */
+export const baseUrl = (info: Pick<ServerInfo, 'publicUrl'> | null, location: Location): string =>
+  info?.publicUrl ?? location.origin
+
+/** The URL phones should open to join `room`. */
+export const remoteUrl = (
+  info: Pick<ServerInfo, 'publicUrl'> | null,
+  location: Location,
+  room: RoomCode,
+): string => baseUrl(info, location) + roomPath(room, 'remote')

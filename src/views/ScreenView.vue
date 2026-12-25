@@ -2,26 +2,33 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import IdleScreen from '../components/IdleScreen.vue'
 import KaraokePlayer from '../components/KaraokePlayer.vue'
-import { remoteUrl } from '../api'
+import QrCode from '../components/QrCode.vue'
+import RoomRefused from '../components/RoomRefused.vue'
+import { baseUrl, remoteUrl } from '../api'
 import { useFullscreen } from '../composables/useFullscreen'
 import { useWakeLock } from '../composables/useWakeLock'
 import { parseKfn } from '../kfn/parseKfn'
 import { loadSong, type KaraokeSong } from '../kfn/song'
+import { rememberSettingsChanges } from '../rememberedSettings'
 import { useServices } from '../services'
 import { errorMessage } from '../shared/errors'
 import type { ServerInfo } from '../shared/protocol'
+import { formatRoomCode, MAIN_ROOM, type RoomCode } from '../shared/rooms'
+
+const props = defineProps<{ room: RoomCode }>()
 
 const TITLE_CARD_MS = 6000
 const UP_NEXT_BEFORE_END_MS = 20_000
 const TOOLBAR_HIDE_MS = 3000
 
 const { connect, getInfo, fetchSongFile } = useServices()
-const { state, connected, report } = connect('screen')
+const { state, connected, refused, send, report } = connect('screen', props.room)
 const fullscreen = useFullscreen()
 const wakeLock = useWakeLock()
 
 const info = shallowRef<ServerInfo | null>(null)
-const url = computed(() => remoteUrl(info.value, window.location))
+const url = computed(() => remoteUrl(info.value, window.location, props.room))
+const homeUrl = computed(() => baseUrl(info.value, window.location))
 
 /** Browsers only allow audio after a user gesture on the page. */
 const started = ref(false)
@@ -53,6 +60,9 @@ async function refreshInfo(): Promise<void> {
 onMounted(refreshInfo)
 watch(connected, (isConnected) => isConnected && refreshInfo())
 
+// Rooms are often created on the screen but set up from a phone, so the screen remembers changes as well.
+rememberSettingsChanges(state)
+
 let loadController: AbortController | undefined
 let titleTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -70,7 +80,7 @@ watch(
     const controller = (loadController = new AbortController())
     loaded.value = null
     try {
-      const bytes = await fetchSongFile(item.song.id, controller.signal)
+      const bytes = await fetchSongFile(props.room, item.song.id, controller.signal)
       if (controller.signal.aborted) return
       const song = loadSong(parseKfn(bytes))
       for (const warning of song.warnings) console.warn(`${item.song.title}: ${warning}`)
@@ -119,8 +129,18 @@ function poke(): void {
   hideTimer = setTimeout(() => (toolbarVisible.value = false), TOOLBAR_HIDE_MS)
 }
 
+function toggleQr(): void {
+  if (state.value) send({ type: 'updateSettings', settings: { showQr: !state.value.settings.showQr } })
+}
+
 function onKey(event: KeyboardEvent): void {
-  if (event.key === 'f' || event.key === 'F') fullscreen.toggle()
+  // The site password is being typed.
+  if (refused.value) return
+  // Leave browser shortcuts such as Ctrl+F alone, and act once while a key is held down.
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
+  const key = event.key.toLowerCase()
+  if (key === 'f') fullscreen.toggle()
+  else if (key === 'q') toggleQr()
 }
 
 onMounted(() => {
@@ -136,7 +156,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <RoomRefused v-if="refused" :reason="refused" />
   <div
+    v-else
     class="screen"
     :class="{ 'hide-cursor': !toolbarVisible }"
     @pointermove="poke"
@@ -160,7 +182,16 @@ onBeforeUnmount(() => {
       @error="onError"
       @blocked="started = false"
     />
-    <IdleScreen v-else :url="url" :queue="state?.queue ?? []" :scan="state?.scan" :loading="loadingTitle" />
+    <IdleScreen
+      v-else
+      :url="url"
+      :room="room"
+      :home-url="homeUrl"
+      :queue="state?.queue ?? []"
+      :scan="state?.scan"
+      :loading="loadingTitle"
+      :break-ends-at="state?.status === 'break' ? state.breakEndsAt : undefined"
+    />
 
     <Transition name="fade">
       <div v-if="playing && showTitleCard && current" class="title-card">
@@ -180,6 +211,13 @@ onBeforeUnmount(() => {
 
     <div v-if="playing && state?.status === 'paused'" class="paused">Paused</div>
 
+    <Transition name="fade">
+      <div v-if="playing && state?.settings.showQr" class="join">
+        <QrCode :value="url" />
+        <span v-if="room !== MAIN_ROOM" class="room-code">{{ formatRoomCode(room) }}</span>
+      </div>
+    </Transition>
+
     <div v-if="!started" class="start" :class="{ blocking: !!current }">
       <p v-if="current">“{{ current.song.title }}” is ready. Tap to start the karaoke screen.</p>
       <p v-else>Start the screen to enable sound.</p>
@@ -193,8 +231,12 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="toolbar" :class="{ visible: toolbarVisible || !connected }">
+    <!-- Two quick clicks on a button are not a double-click on the screen. -->
+    <div class="toolbar" :class="{ visible: toolbarVisible || !connected }" @dblclick.stop>
       <span class="conn" :class="{ on: connected }">{{ connected ? 'Connected' : 'Reconnecting…' }}</span>
+      <button v-if="state" type="button" :aria-pressed="state.settings.showQr" @click.stop="toggleQr">
+        {{ state.settings.showQr ? 'Hide QR during songs' : 'Show QR during songs' }}
+      </button>
       <button
         v-if="fullscreen.supported"
         type="button"
@@ -265,6 +307,29 @@ onBeforeUnmount(() => {
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--accent);
+}
+
+/* Bottom left is the one corner no song information uses. */
+.join {
+  position: absolute;
+  left: 2vmin;
+  bottom: 2vmin;
+  width: clamp(5.5rem, 20vmin, 16rem);
+  padding: 0.8vmin;
+  border-radius: var(--radius);
+  /* Frosted glass: the blur evens out what is behind, so the code stays readable on any background. */
+  background: rgb(255 255 255 / 0.74);
+  backdrop-filter: blur(3vmin);
+  box-shadow: 0 0.4vmin 2vmin rgb(0 0 0 / 0.3);
+  color: var(--bg);
+  text-align: center;
+}
+
+.join .room-code {
+  display: block;
+  font-size: clamp(0.8rem, 2.8vmin, 2.2rem);
+  line-height: 1.2;
+  letter-spacing: 0;
 }
 
 .paused {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { initialState, reduce, type SessionAction } from '../src/shared/session'
-import type { QueueItem, SessionState } from '../src/shared/protocol'
+import { initialState, reduce as reduceAt, type SessionAction } from '../src/shared/session'
+import type { QueueItem, SessionSettings, SessionState } from '../src/shared/protocol'
+import { DEFAULT_SETTINGS } from '../src/shared/settings'
+
+const reduce = (state: SessionState, action: SessionAction, now = 0) => reduceAt(state, action, now)
 
 function item(id: string): QueueItem {
   return {
@@ -20,7 +23,7 @@ function item(id: string): QueueItem {
 }
 
 function run(...actions: SessionAction[]): SessionState {
-  return actions.reduce(reduce, initialState())
+  return actions.reduce((s, action) => reduce(s, action), initialState())
 }
 
 const ids = (s: SessionState) => s.queue.map((i) => i.id)
@@ -149,27 +152,88 @@ describe('playback controls', () => {
     expect(reduce(initialState(), { type: 'setSpeed', rate: 2 }).playbackRate).toBe(1)
   })
 
-  it('toggles the ball per song and the auto-skip setting', () => {
+  it('toggles the ball per song', () => {
     let s = reduce(playing(), { type: 'setBall', itemId: 'a', enabled: false })
     expect(s.current?.ball).toBe(false)
     s = reduce(s, { type: 'setBall', itemId: 'b', enabled: false })
     expect(s.queue[0]?.ball).toBe(false)
     expect(reduce(s, { type: 'setBall', itemId: 'zz', enabled: true })).toBe(s)
-    s = reduce(s, { type: 'setAutoSkip', enabled: true })
-    expect(s.settings.autoSkipInterludes).toBe(true)
-    expect(reduce(s, { type: 'setAutoSkip', enabled: true })).toBe(s)
   })
 
-  it('snaps the lead-in to an offered step and switches the highlight mode and outline', () => {
-    let s = reduce(initialState(), { type: 'setLeadIn', ms: 4900 })
-    expect(s.settings.leadInMs).toBe(5000)
-    expect(reduce(s, { type: 'setLeadIn', ms: 5000 })).toBe(s)
-    expect(reduce(s, { type: 'setLeadIn', ms: -50 }).settings.leadInMs).toBe(0)
-    s = reduce(s, { type: 'setHighlight', mode: 'instant' })
-    expect(s.settings.highlight).toBe('instant')
-    expect(reduce(s, { type: 'setHighlight', mode: 'instant' })).toBe(s)
-    s = reduce(s, { type: 'setOutline', width: 'extra' })
-    expect(s.settings.outline).toBe('extra')
-    expect(reduce(s, { type: 'setOutline', width: 'extra' })).toBe(s)
+  it('changes only the settings it is given', () => {
+    const s = reduce(initialState(), {
+      type: 'updateSettings',
+      settings: { leadInMs: 5000, outline: 'extra' },
+    })
+    expect(s.settings).toEqual({ ...DEFAULT_SETTINGS, leadInMs: 5000, outline: 'extra' })
+    expect(reduce(s, { type: 'updateSettings', settings: { outline: 'extra' } })).toBe(s)
+  })
+})
+
+describe('breaks between songs', () => {
+  /** Song a is playing, b and c are queued. */
+  const playing = (settings: Partial<SessionSettings> = {}) =>
+    run(
+      { type: 'updateSettings', settings: { breakMs: 10_000, ...settings } },
+      ...['a', 'b', 'c'].map((id) => ({ type: 'enqueue' as const, item: item(id) })),
+      { type: 'loaded', itemId: 'a', durationMs: 1 },
+    )
+  const onBreak = () => reduce(playing(), { type: 'ended', itemId: 'a' }, 1000)
+
+  it('waits after a song, then starts the next one', () => {
+    const s = onBreak()
+    expect(s).toMatchObject({ status: 'break', current: null, breakEndsAt: 11_000 })
+    expect(ids(s)).toEqual(['b', 'c'])
+    const next = reduce(s, { type: 'breakOver' })
+    expect(next).toMatchObject({ status: 'loading', current: { id: 'b' }, breakEndsAt: null })
+  })
+
+  it('can be cut short', () => {
+    expect(reduce(onBreak(), { type: 'resume' })).toMatchObject({ status: 'loading', current: { id: 'b' } })
+  })
+
+  it('can be held until someone starts the next song', () => {
+    const held = reduce(onBreak(), { type: 'holdBreak' })
+    expect(held).toMatchObject({ status: 'break', breakEndsAt: null })
+    // A timer that was already due must not end it, and a second press changes nothing.
+    expect(reduce(held, { type: 'breakOver' })).toBe(held)
+    expect(reduce(held, { type: 'holdBreak' })).toBe(held)
+    expect(reduce(held, { type: 'resume' })).toMatchObject({ status: 'loading', current: { id: 'b' } })
+  })
+
+  it('is not held by a pause meant for the song that just ended', () => {
+    const s = onBreak()
+    expect(reduce(s, { type: 'pause' })).toBe(s)
+  })
+
+  it('follows a skipped or failed song, unless skipping should not pause', () => {
+    expect(reduce(playing(), { type: 'skip' }).status).toBe('break')
+    const direct = playing({ breakAfterSkip: false })
+    expect(reduce(direct, { type: 'skip' })).toMatchObject({ status: 'loading', current: { id: 'b' } })
+    expect(reduce(direct, { type: 'ended', itemId: 'a' }).status).toBe('break')
+    expect(reduce(direct, { type: 'failed', itemId: 'a', message: 'x' })).toMatchObject({
+      status: 'break',
+      lastError: 'Could not play a: x',
+    })
+  })
+
+  it('lets the queue change meanwhile', () => {
+    let s = reduce(onBreak(), { type: 'move', itemId: 'c', toIndex: 0 })
+    s = reduce(s, { type: 'enqueue', item: item('d') })
+    expect(s.status).toBe('break')
+    expect(ids(s)).toEqual(['c', 'b', 'd'])
+    expect(reduce(s, { type: 'playNow', itemId: 'd' })).toMatchObject({
+      status: 'loading',
+      current: { id: 'd' },
+      breakEndsAt: null,
+    })
+  })
+
+  it('ends when nothing is left to wait for, and never follows the last song', () => {
+    let s = onBreak()
+    for (const itemId of ['b', 'c']) s = reduce(s, { type: 'remove', itemId })
+    expect(s).toMatchObject({ status: 'idle', breakEndsAt: null })
+    const last = reduce(reduce(onBreak(), { type: 'playNow', itemId: 'c' }), { type: 'remove', itemId: 'b' })
+    expect(reduce(last, { type: 'ended', itemId: 'c' })).toMatchObject({ status: 'idle', current: null })
   })
 })

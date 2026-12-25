@@ -1,7 +1,5 @@
 import {
-  LEAD_IN_STEPS,
   SPEED_STEPS,
-  type LeadInStep,
   type SessionSettings,
   type SpeedStep,
   type ClientCommand,
@@ -11,11 +9,14 @@ import {
   type ScanStatus,
   type SessionState,
 } from './protocol'
+import { DEFAULT_SETTINGS } from './settings'
 
 /** Reducer actions: client commands, with `enqueue` carrying a resolved queue item, plus server events. */
 export type SessionAction =
   | Exclude<ClientCommand, { type: 'hello' | 'ping' | 'enqueue' }>
   | { type: 'enqueue'; item: QueueItem }
+  /** The current break has lasted its time. */
+  | { type: 'breakOver' }
   | { type: 'screens'; count: number }
   | { type: 'scan'; scan: ScanStatus }
 
@@ -28,13 +29,6 @@ export const initialScan: ScanStatus = {
   lastError: null,
 }
 
-export const DEFAULT_SETTINGS: SessionSettings = {
-  autoSkipInterludes: false,
-  leadInMs: 3000,
-  highlight: 'wipe',
-  outline: 'normal',
-}
-
 export function initialState(settings: SessionSettings = DEFAULT_SETTINGS): SessionState {
   return {
     queue: [],
@@ -45,6 +39,7 @@ export function initialState(settings: SessionSettings = DEFAULT_SETTINGS): Sess
     request: null,
     playbackRate: 1,
     skippable: false,
+    breakEndsAt: null,
     settings,
     screens: 0,
     lastError: null,
@@ -62,6 +57,7 @@ function start(state: SessionState, item: QueueItem | null, queue: QueueItem[]):
     durationMs: 0,
     playbackRate: 1,
     skippable: false,
+    breakEndsAt: null,
   }
 }
 
@@ -73,14 +69,6 @@ export function snapSpeed(rate: number): SpeedStep {
   return SPEED_STEPS.reduce<SpeedStep>(
     (best, step) => (Math.abs(step - rate) < Math.abs(best - rate) ? step : best),
     1,
-  )
-}
-
-/** The nearest offered lead-in time. */
-export function snapLeadIn(ms: number): LeadInStep {
-  return LEAD_IN_STEPS.reduce<LeadInStep>(
-    (best, step) => (Math.abs(step - ms) < Math.abs(best - ms) ? step : best),
-    DEFAULT_SETTINGS.leadInMs,
   )
 }
 
@@ -108,19 +96,33 @@ function advance(state: SessionState): SessionState {
   return start(state, next, rest)
 }
 
+/** Take a break before the next song, if there is one and the room wants breaks. */
+function takeBreak(state: SessionState, now: number): SessionState {
+  const { breakMs } = state.settings
+  if (!breakMs || !state.queue.length) return advance(state)
+  return { ...start(state, null, state.queue), status: 'break', breakEndsAt: now + breakMs }
+}
+
+/** Leave the current song because someone chose to. */
+const skip = (state: SessionState, now: number): SessionState =>
+  state.settings.breakAfterSkip ? takeBreak(state, now) : advance(state)
+
 const isCurrent = (state: SessionState, itemId: string) => state.current?.id === itemId
 
-/** Pure session reducer. Returns the same object when nothing changed. */
-export function reduce(state: SessionState, action: SessionAction): SessionState {
+/** Pure session reducer; `now` is the time of the action. Returns the same object when nothing changed. */
+export function reduce(state: SessionState, action: SessionAction, now: number): SessionState {
   switch (action.type) {
     case 'enqueue': {
       const queue = [...state.queue, action.item]
-      return state.current ? { ...state, queue } : advance({ ...state, queue })
+      return state.status === 'idle' ? advance({ ...state, queue }) : { ...state, queue }
     }
     case 'remove': {
-      if (isCurrent(state, action.itemId)) return advance(state)
+      if (isCurrent(state, action.itemId)) return skip(state, now)
       const queue = state.queue.filter((i) => i.id !== action.itemId)
-      return queue.length === state.queue.length ? state : { ...state, queue }
+      if (queue.length === state.queue.length) return state
+      // Nothing left to wait for.
+      if (state.status === 'break' && !queue.length) return start(state, null, queue)
+      return { ...state, queue }
     }
     case 'move': {
       const from = state.queue.findIndex((i) => i.id === action.itemId)
@@ -141,10 +143,13 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
       )
     }
     case 'skip':
-      return state.current ? advance(state) : state
+      return state.current ? skip(state, now) : state
     case 'pause':
       return state.status === 'playing' ? { ...state, status: 'paused' } : state
+    case 'holdBreak':
+      return state.breakEndsAt === null ? state : { ...state, breakEndsAt: null }
     case 'resume':
+      if (state.status === 'break') return advance(state)
       return state.status === 'paused' ? { ...state, status: 'playing' } : state
     case 'restart':
       return request(state, { kind: 'restart' })
@@ -160,24 +165,13 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
       const playbackRate = snapSpeed(action.rate)
       return playbackRate === state.playbackRate ? state : { ...state, playbackRate }
     }
-    case 'setAutoSkip':
-      return action.enabled === state.settings.autoSkipInterludes
-        ? state
-        : { ...state, settings: { ...state.settings, autoSkipInterludes: action.enabled } }
-    case 'setLeadIn': {
-      const leadInMs = snapLeadIn(action.ms)
-      return leadInMs === state.settings.leadInMs
-        ? state
-        : { ...state, settings: { ...state.settings, leadInMs } }
+    case 'updateSettings': {
+      const settings = { ...state.settings, ...action.settings }
+      const changed = Object.entries(settings).some(
+        ([name, value]) => state.settings[name as keyof SessionSettings] !== value,
+      )
+      return changed ? { ...state, settings } : state
     }
-    case 'setHighlight':
-      return action.mode === state.settings.highlight
-        ? state
-        : { ...state, settings: { ...state.settings, highlight: action.mode } }
-    case 'setOutline':
-      return action.width === state.settings.outline
-        ? state
-        : { ...state, settings: { ...state.settings, outline: action.width } }
     case 'setBall': {
       const current = state.current && setBall(state.current, action.itemId, action.enabled)
       const queue = state.queue.map((i) => setBall(i, action.itemId, action.enabled))
@@ -192,11 +186,13 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
         ? { ...state, positionMs: action.positionMs, skippable: action.skippable === true }
         : state
     case 'ended':
-      return isCurrent(state, action.itemId) ? advance(state) : state
+      return isCurrent(state, action.itemId) ? takeBreak(state, now) : state
+    case 'breakOver':
+      return state.breakEndsAt === null ? state : advance(state)
     case 'failed':
       if (!isCurrent(state, action.itemId)) return state
       return {
-        ...advance(state),
+        ...takeBreak(state, now),
         lastError: `Could not play ${state.current!.song.title}: ${action.message}`,
       }
     case 'screens':

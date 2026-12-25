@@ -3,7 +3,8 @@
 **Karaoke** + Swedish **okej** (OK). Karaokej is a self-hosted karaoke player for KaraFun `.kfn` files.
 
 - A **screen** (TV, laptop, tablet or phone) opens `/screen` and plays songs full screen, with lyrics that color in syllable by syllable.
-- When nothing is playing, the screen shows a **QR code**. Guests scan it with their phone to open `/remote`, where they search the library, queue songs (with their name), reorder the queue, and pause, restart or skip.
+- Each party gets its own **room**: open `/`, create a room, and share its code. Rooms have separate queues, screens and settings, and share the song library.
+- When nothing is playing, the screen shows a **QR code**. Guests scan it with their phone to open the room's remote, where they search the library, queue songs (with their name), reorder the queue, and pause, restart or skip.
 - A small Node server indexes your library into SQLite, so searching is instant even when the files are on a slow network mount. It serves the app and keeps the shared queue in sync over a WebSocket.
 
 ## Quick start
@@ -16,31 +17,37 @@ pnpm install
 KARAOKEJ_LIBRARY=/path/to/Karaoke pnpm dev
 ```
 
-Open `http://<your-lan-ip>:5173/screen` on the screen and scan the QR code with a phone. The dev server listens on your LAN, so phones can reach it. The QR code points at the address the screen was opened on, so `localhost` won't work from a phone unless `KARAOKEJ_PUBLIC_URL` is set.
+Open `http://<your-lan-ip>:5173` on the screen, create a room, choose the karaoke screen, and scan the QR code with a phone. The dev server listens on your LAN, so phones can reach it. The QR code points at the address the screen was opened on, so `localhost` won't work from a phone unless `KARAOKEJ_PUBLIC_URL` is set.
 
 For production:
 
 ```sh
 pnpm build
-KARAOKEJ_LIBRARY=/path/to/Karaoke pnpm start   # http://<host>:3000/screen
+KARAOKEJ_LIBRARY=/path/to/Karaoke pnpm start   # http://<host>:3000
 ```
 
 The first index of a large library takes a while (about 35 s for 2,000+ files over a network mount). After that, restarts only `stat` the files and re-read the ones that changed.
 
 ## Configuration
 
-| Variable                  | Default            | Purpose                                                                                                            |
-| ------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `KARAOKEJ_LIBRARY`        | (required)         | Folder containing `.kfn` files. Subfolders are fine, and the top-level folder becomes the category.                |
-| `KARAOKEJ_DB`             | `data/karaokej.db` | SQLite index. It's safe to delete: it is rebuilt from the library.                                                 |
-| `PORT`                    | `3000`             | HTTP port.                                                                                                         |
-| `HOST`                    | all interfaces     | Listen address.                                                                                                    |
-| `KARAOKEJ_PUBLIC_URL`     | screen's address   | URL phones should open, used for the QR code. When not set, the QR code uses the address the screen was opened on. |
-| `KARAOKEJ_RESCAN_MINUTES` | `0`                | Re-index periodically. `0` means only at startup and on `POST /api/library/rescan`.                                |
+| Variable                  | Default            | Purpose                                                                                                                                                                                         |
+| ------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `KARAOKEJ_LIBRARY`        | (required)         | Folder containing `.kfn` files. Subfolders are fine, and the top-level folder becomes the category.                                                                                             |
+| `KARAOKEJ_DB`             | `data/karaokej.db` | SQLite database with the song index and the rooms. Deleting it loses all rooms and queues; the index is rebuilt from the library.                                                               |
+| `PORT`                    | `3000`             | HTTP port.                                                                                                                                                                                      |
+| `HOST`                    | all interfaces     | Listen address.                                                                                                                                                                                 |
+| `KARAOKEJ_PUBLIC_URL`     | screen's address   | URL phones should open, used for the QR code. When not set, the QR code uses the address the screen was opened on.                                                                              |
+| `KARAOKEJ_RESCAN_MINUTES` | `0`                | Re-index periodically. `0` means only at startup and on `POST /api/library/rescan`.                                                                                                             |
+| `KARAOKEJ_ADMIN_TOKEN`    | (none)             | Enables `POST /api/library/rescan`, which must send it as `Authorization: Bearer <token>`. Use a long random string of letters and digits.                                                      |
+| `KARAOKEJ_PASSWORD`       | (none)             | Site password, needed to create rooms and to use the main room. Guests only need a room code. Without it, anyone who can reach the server can do both, and can search and download the library. |
 
 ## Using it
 
+- **Rooms:** anyone who can reach the server can create a room, unless there is a site password (see below). Its code is what keeps others out. A room is removed when nobody has been connected to it for 12 hours. Queues survive a server restart. A new room starts with the settings of the last room you set up in the same browser. `/screen` and `/remote` lead to the **main room**, which always exists and is shared by everyone.
 - **Screen:** browsers only allow sound after a click, so press **Start** once. Fullscreen can be toggled from the toolbar, which appears when you move the mouse, or by double-clicking or pressing `F`. The screen device plays the music, so it must stay awake: the screen asks the browser to keep the display on, but if you use a phone or tablet as the screen, also set its auto-lock to "never" while plugged in. Keep the screen tab visible, because browsers pause media loading in background tabs.
+- **Site password (optional):** set `KARAOKEJ_PASSWORD` when the server is reachable from the internet. Pick a long one, because attempts are not limited. Hosts enter it once per browser. Changing it asks everyone again, while existing rooms keep working for people with the code.
+- **Pause between songs:** off by default; set its length in seconds under ⚙ on a remote (up to an hour), and whether it also follows a skipped song. The screen shows who is next with a countdown. A remote can start the next song at once, or hold the pause until someone starts it.
+- **Joining during a song:** the big QR code shows when nothing plays. To keep a small one in the corner during songs as well, turn it on under ⚙ on a remote, in the screen's toolbar, or by pressing `Q` on the screen.
 - **Remote:** search by title, artist or album. Accents are ignored, so "pokemon" finds "Pokémon". Tap a song to queue it, and use the **Queue** tab to reorder. The bar at the bottom controls playback. Remote phones can sleep freely: the queue lives on the server and plays on the screen, and a phone reconnects by itself when woken.
 
 ## Deploy with Podman and systemd (user service)
@@ -48,7 +55,7 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 ```sh
 podman build -t localhost/karaokej .
 mkdir -p ~/.config/karaokej ~/.config/systemd/user
-cp deploy/systemd/karaokej.env.example ~/.config/karaokej/karaokej.env   # edit paths and URL
+install -m 600 deploy/systemd/karaokej.env.example ~/.config/karaokej/karaokej.env   # edit paths and URL
 cp deploy/systemd/karaokej.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now karaokej
@@ -75,9 +82,11 @@ pnpm lint && pnpm format:check && pnpm typecheck
 
 - `src/kfn/`: the KFN parser, shared by the browser (which plays the files) and the server (which reads headers for the index)
 - `src/shared/protocol.ts`: the REST and WebSocket types
-- `server/`: Hono app, SQLite (`node:sqlite`) with plain SQL migrations, the incremental indexer, and the session reducer
+- `server/`: Hono app, SQLite (`node:sqlite`) with plain SQL migrations, the incremental indexer, the rooms, and the session reducer
 - `src/views/`: `ScreenView` and `RemoteView`
 - `histoire.offline.ts`: keeps the Histoire UI offline by dropping its Google Fonts import and serving its icons from local `@iconify-json/*` sets instead of the Iconify API
+
+**Time and Temporal:** the server uses `Temporal` for durations and for when rooms were last used. The browser code, and what it shares with the server, still counts in milliseconds, because Safari only got `Temporal` in 27.3 (December 2026) and guests bring older phones. Move the browser's timeouts and countdowns to `Temporal` too, once nearly all phones have it. Song positions, WebSocket messages and the database stay in milliseconds.
 
 Database changes go in `server/db/migrations.ts` as a new entry. Never edit a released migration.
 

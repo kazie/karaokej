@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { queuedDetails, speedLabel } from '../format'
+import { computed, ref, watch } from 'vue'
+import { useNow } from '../composables/useNow'
+import { clockTime, queuedDetails, speedLabel } from '../format'
 import { SEEK_STEP_MS, SPEED_STEPS, type SessionState } from '../shared/protocol'
 import { snapSpeed } from '../shared/session'
 
@@ -16,7 +17,7 @@ const emit = defineEmits<{
   skipInterlude: []
 }>()
 
-/** Nothing to seek while the screen is still loading the song. */
+/** Nothing to pause or seek while the screen is still loading the song. */
 const loading = computed(() => props.state.status === 'loading')
 
 const speedIndex = computed(() => SPEED_STEPS.indexOf(snapSpeed(props.state.playbackRate)))
@@ -26,13 +27,11 @@ function stepSpeed(direction: -1 | 1): void {
 }
 
 // The screen reports progress about once a second; interpolate in between.
-const now = ref(Date.now())
+const now = useNow()
 const receivedAt = ref(Date.now())
 // Separate sources: the state object is replaced on every broadcast (queue edits,
 // scan progress), and only real position/status changes should reset the clock.
 watch([() => props.state.positionMs, () => props.state.status], () => (receivedAt.value = Date.now()))
-const timer = setInterval(() => (now.value = Date.now()), 250)
-onBeforeUnmount(() => clearInterval(timer))
 
 const position = computed(() => {
   const { positionMs, durationMs, status } = props.state
@@ -40,11 +39,6 @@ const position = computed(() => {
   return Math.min(durationMs || Infinity, positionMs + elapsed)
 })
 const progress = computed(() => (props.state.durationMs ? position.value / props.state.durationMs : 0))
-
-function time(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000))
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-}
 </script>
 
 <template>
@@ -59,9 +53,9 @@ function time(ms: number): string {
         <span class="meta">
           <template v-if="state.status === 'loading'">Loading…</template>
           <template v-else-if="state.durationMs"
-            >{{ time(position) }} / {{ time(state.durationMs) }}</template
+            >{{ clockTime(position) }} / {{ clockTime(state.durationMs) }}</template
           >
-          <template v-else>{{ time(position) }}</template>
+          <template v-else>{{ clockTime(position) }}</template>
           · {{ queuedDetails(state.current.song, state.current.singer) }}
         </span>
       </div>
@@ -76,7 +70,16 @@ function time(ms: number): string {
         >
           ▶
         </button>
-        <button v-else type="button" aria-label="Pause" class="main" @click="emit('pause')">⏸</button>
+        <button
+          v-else
+          type="button"
+          aria-label="Pause"
+          class="main"
+          :disabled="loading"
+          @click="emit('pause')"
+        >
+          ⏸
+        </button>
         <button type="button" aria-label="Skip" @click="emit('skip')">⏭</button>
       </div>
     </div>

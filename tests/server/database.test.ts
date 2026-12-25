@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { migrate, openDb, schemaVersion } from '../../server/db/database'
 import { MIGRATIONS } from '../../server/db/migrations'
+import { RoomStore } from '../../server/roomStore'
 
 describe('migrations', () => {
   it('migrates an empty database to the latest version', () => {
@@ -22,6 +23,22 @@ describe('migrations', () => {
     migrate(db)
     const rows = db.prepare('SELECT id, subcategory FROM songs ORDER BY id').all()
     expect(rows.map((r) => r.subcategory)).toEqual(['', '', 'Ghibli', 'Ghibli'])
+  })
+
+  it('moves the settings from before rooms to the main room', () => {
+    const db = new DatabaseSync(':memory:')
+    migrate(db, MIGRATIONS.slice(0, 3))
+    const insert = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
+    insert.run('autoSkipInterludes', 'true')
+    insert.run('outline', '"thick"')
+    insert.run('highlight', 'not json')
+    migrate(db)
+    expect(new RoomStore(db).all()).toMatchObject([
+      {
+        code: 'main',
+        session: { queue: [], settings: { autoSkipInterludes: true, outline: 'thick', highlight: 'wipe' } },
+      },
+    ])
   })
 
   it('applies only pending migrations', () => {

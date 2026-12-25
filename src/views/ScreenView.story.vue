@@ -2,23 +2,23 @@
 import RemoteView from './RemoteView.vue'
 import ScreenView from './ScreenView.vue'
 import ServicesProvider from '../demo/ServicesProvider.vue'
-import { createFakeBackend } from '../demo/fakeBackend'
+import { createFakeBackend, DEMO_ROOM } from '../demo/fakeBackend'
 
 const idle = createFakeBackend()
 const waiting = createFakeBackend({ queued: [3, 10, 21], screens: 1 })
-const party = createFakeBackend()
+const party = createFakeBackend({ settings: { breakMs: 15_000 } })
 </script>
 
 <template>
   <Story title="Screen/ScreenView" :layout="{ type: 'single', iframe: true }">
     <Variant title="Idle">
       <div class="tv">
-        <ServicesProvider :services="idle.services"><ScreenView /></ServicesProvider>
+        <ServicesProvider :services="idle.services"><ScreenView :room="DEMO_ROOM" /></ServicesProvider>
       </div>
     </Variant>
     <Variant title="Song queued, waiting for Start">
       <div class="tv">
-        <ServicesProvider :services="waiting.services"><ScreenView /></ServicesProvider>
+        <ServicesProvider :services="waiting.services"><ScreenView :room="DEMO_ROOM" /></ServicesProvider>
       </div>
       <template #controls>
         <p class="note">
@@ -29,14 +29,15 @@ const party = createFakeBackend()
     <Variant title="Party: screen device and remote phone">
       <div class="party">
         <ServicesProvider :services="party.services">
-          <div class="tv"><ScreenView /></div>
-          <div class="phone"><RemoteView /></div>
+          <div class="tv"><ScreenView :room="DEMO_ROOM" /></div>
+          <div class="phone"><RemoteView :room="DEMO_ROOM" /></div>
         </ServicesProvider>
       </div>
       <template #controls>
         <p class="note">
           Both share one fake server. Press Start on the screen, then queue songs, pause or skip from the
-          phone. Songs ending in “&amp; Friends” are duets; try the lyrics settings under ⚙ with one.
+          phone. Songs ending in “&amp; Friends” are duets; try the lyrics settings under ⚙ with one. There is
+          a 15 s pause between songs, which the phone can hold or cut short.
         </p>
         <HstCheckbox v-model="party.connected.value" title="Network up" />
       </template>
