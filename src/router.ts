@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouteLocation } from 'vue-router'
+import { createRouter, createWebHistory, START_LOCATION, type RouteLocation } from 'vue-router'
 import { MAIN_ROOM, parseRoomCode, roomPath } from './shared/rooms'
 
 const roomOf = (to: RouteLocation) => parseRoomCode(String(to.params.room))
@@ -22,4 +22,11 @@ export const router = createRouter({
     { path: '/r/:room/screen', component: ScreenView, props: roomProps, beforeEnter: checkRoom },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+})
+
+// After an upgrade, a page that was left open can't load the old version's other pages any more.
+// Go there with a full page load, which gets the new version. Not for the first page, where that
+// could repeat forever.
+router.onError((_error, to, from) => {
+  if (from !== START_LOCATION) window.location.assign(to.fullPath)
 })
