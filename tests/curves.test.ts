@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { curveFor, easingFor } from '../src/kfn/curves'
+import { curveFor } from '../src/kfn/curves'
 
 /** The highest and lowest points on the way, as [time, how far along]. */
 function turns(transType: string): [number, number][] {
@@ -48,16 +48,5 @@ describe('curveFor', () => {
   it('bounces as many times as Bounce says, past the end the last time', () => {
     for (const n of [1, 2, 3, 4, 5]) expect(turns(`Bounce${n}`)).toHaveLength(2 * n - 1)
     expect(Math.max(...turns('Bounce3').map(([, done]) => done))).toBeCloseTo(1.18, 1)
-  })
-})
-
-describe('easingFor', () => {
-  it('maps KaraFun TransType names to CSS easings', () => {
-    expect(easingFor('Linear')).toBe('linear')
-    expect(easingFor('Smooth')).toMatch(/cubic-bezier/)
-    expect(easingFor('Bounce3')).toMatch(/^linear\(0, .*, 1\)$/)
-    expect(easingFor('FallingBouncing')).toMatch(/cubic-bezier/)
-    expect(easingFor('Bend5')).toMatch(/^linear\(0, .*, 1\)$/)
-    expect(easingFor(undefined)).toBe(easingFor('Smooth'))
   })
 })

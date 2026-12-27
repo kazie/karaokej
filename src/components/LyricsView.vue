@@ -41,15 +41,8 @@ function lineWidthsInEm(timeline: Timeline, family: string): number[] {
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
-import { useKeyframe, type Clock } from '../composables/useKeyframe'
-import {
-  canvasTranslate,
-  cssTransition,
-  latestFrame,
-  lineMotion,
-  NO_SEL_TEXT_EFFECT,
-  transitionTime,
-} from '../kfn/effects'
+import { useValue, type Clock } from '../composables/useValue'
+import { canvasTranslate, lineMotion, NO_SEL_TEXT_EFFECT, willChangeFor } from '../kfn/effects'
 import { ballAt, wipeFront } from '../kfn/wipe'
 import type { LyricsTrack } from '../kfn/song'
 import { cssRgb, parseColor, type KfnRgba } from '../kfn/parseSongIni'
@@ -130,9 +123,9 @@ const focusLine = computed(() => lines.value[focusIndex.value])
 const windows = computed(() => lineWindows(props.track.timeline, props.leadInMs))
 const shown = (line: TimedLine) => shownAt(windows.value[line.index]!, props.clock())
 
-const trajectory = useKeyframe(() => props.track.effects.trajectory, props.clock)
+const trajectory = useValue(() => props.track.effects.trajectory, props.clock)
 /** How lines move; songs may switch it mid-song. */
-const lineMove = computed(() => lineMotion(trajectory.value?.value, props.motion))
+const lineMove = computed(() => lineMotion(trajectory.value, props.motion))
 
 /** The pages of `Still` lyrics. */
 const pages = computed(() => stillPages(props.track.timeline, layout.value.page))
@@ -190,28 +183,26 @@ function layerPaint(text = 'rgb(255 255 255)', frame = 'rgb(0 0 0)') {
   return { text: rel(text, t), frame: rel(frame, f), opacity }
 }
 
-// Each animated property reads its own keyframe, so the root style below only
-// changes at a song's keyframes, not on every frame (see useKeyframe).
+// The root style below only changes every frame while one of these does (see useValue).
 const e = () => props.track.effects
-const activeColor = useKeyframe(() => e().activeColor, props.clock)
-const inactiveColor = useKeyframe(() => e().inactiveColor, props.clock)
-const frameColor = useKeyframe(() => e().frameColor, props.clock)
-const inactiveFrameColor = useKeyframe(() => e().inactiveFrameColor, props.clock)
-const offsetX = useKeyframe(() => e().offsetX, props.clock)
-const offsetY = useKeyframe(() => e().offsetY, props.clock)
-const selText = useKeyframe(() => e().selText, props.clock)
-const selEffect = computed(() => selText.value?.value ?? NO_SEL_TEXT_EFFECT)
+const activeColor = useValue(() => e().activeColor, props.clock)
+const inactiveColor = useValue(() => e().inactiveColor, props.clock)
+const frameColor = useValue(() => e().frameColor, props.clock)
+const inactiveFrameColor = useValue(() => e().inactiveFrameColor, props.clock)
+const offsetX = useValue(() => e().offsetX, props.clock)
+const offsetY = useValue(() => e().offsetY, props.clock)
+const selEffect = useValue(() => e().selText, props.clock)
+
+const willChange = computed(() => willChangeFor(props.clock(), e().offsetX, e().offsetY))
 
 const rootStyle = computed(() => {
-  const colors = [activeColor.value, inactiveColor.value, frameColor.value, inactiveFrameColor.value]
-  const move = latestFrame(offsetX.value, offsetY.value)
-  const sung = layerPaint(activeColor.value?.value, frameColor.value?.value)
-  const unsung = layerPaint(inactiveColor.value?.value, inactiveFrameColor.value?.value)
+  const sung = layerPaint(activeColor.value, frameColor.value)
+  const unsung = layerPaint(inactiveColor.value, inactiveFrameColor.value)
   return {
     '--font-family': `'${style.value.fontFamily}', Arial, sans-serif`,
     '--font-size': `min(${style.value.fontSize * props.fontScale}cqh, ${style.value.fontSize * props.fontScale * 1.1}cqw)`,
-    '--active': activeColor.value?.value,
-    '--frame': frameColor.value?.value,
+    '--active': activeColor.value,
+    '--frame': frameColor.value,
     '--sung-text': sung.text,
     '--sung-frame': sung.frame,
     '--sung-opacity': sung.opacity,
@@ -219,13 +210,12 @@ const rootStyle = computed(() => {
     '--unsung-frame': unsung.frame,
     '--unsung-opacity': unsung.opacity,
     '--outline': `${style.value.frameWidth * OUTLINE_EM_PER_LEVEL * OUTLINE_SCALE[props.outline]}em`,
-    '--color-fade': transitionTime(latestFrame(...colors)),
     '--sel-intensity': selEffect.value.intensity,
     '--align': style.value.alignment,
     '--aspect': style.value.aspectRatio,
     '--anchor': `${layout.value.anchor}%`,
-    transform: canvasTranslate(offsetX.value?.value, offsetY.value?.value),
-    transition: cssTransition(move, 'transform'),
+    transform: canvasTranslate(offsetX.value, offsetY.value),
+    willChange: willChange.value,
   }
 })
 
@@ -552,18 +542,6 @@ function sungUntil(line: TimedLine): string {
 
 .text {
   color: var(--text);
-}
-
-/* Songs can animate their colors; fade as long as the latest change asks. */
-.layer {
-  transition: opacity var(--color-fade);
-}
-
-.stroke,
-.text {
-  transition:
-    color var(--color-fade),
-    -webkit-text-stroke-color var(--color-fade);
 }
 
 /* Selected-text effects on the syllable being sung (same on both layers so they stay aligned). */

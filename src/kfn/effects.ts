@@ -1,74 +1,80 @@
-import { easingFor } from './curves'
-import { float, kfnColor, parseKfnHex, type AnimAction, type Animation } from './parseSongIni'
+import { curveFor, type Curve } from './curves'
+import { cssRgb, float, kfnColor, parseColor, type AnimAction, type Animation } from './parseSongIni'
 import type { MotionMode } from '../shared/protocol'
 
-/**
- * A value that holds from `startMs` until the next keyframe. Renderers set the
- * value and let a CSS transition of `transitionMs` animate from the previous one.
- */
+/** A value that holds from `startMs` until the next keyframe, after changing to it for `transitionMs`. */
 export interface Keyframe<T> {
   startMs: number
   value: T
   transitionMs: number
-  /** CSS easing function. */
-  easing: string
+  /** How the change goes from the last value to this one. */
+  curve: Curve
+  /** The value `done` (0 to 1, or past it for a moment) of the way between two others. Without it, values change at once. */
+  mix?(from: T, to: T, done: number): T
 }
 
-/** A keyframe in effect now. */
-export interface CurrentKeyframe<T> extends Keyframe<T> {
-  /** How long after its start it came into effect: next to nothing while playing, more after a seek. */
-  lateMs: number
-}
+export const clamp = (n: number) => Math.min(1, Math.max(0, n))
 
 /** Width and height of the KaraFun canvas that offsets are expressed in. */
 const KARAFUN_CANVAS = { width: 800, height: 600 } as const
 
 /** A track that never changes. */
 export const still = <T>(value: T): Keyframe<T>[] => [
-  { startMs: 0, value, transitionMs: 0, easing: 'linear' },
+  { startMs: 0, value, transitionMs: 0, curve: curveFor('Linear') },
 ]
-
-/** Of several keyframes (one per track), the one that started last: it decides how to animate. */
-export function latestFrame<F extends Keyframe<unknown>>(...frames: (F | undefined)[]): F | undefined {
-  return frames.reduce((a, b) => ((b?.startMs ?? -1) > (a?.startMs ?? -1) ? b : a), undefined)
-}
 
 /** CSS `transform` for a KaraFun canvas offset, relative to the nearest size container. */
 export function canvasTranslate(x = 0, y = 0): string {
   return `translate(${(x / KARAFUN_CANVAS.width) * 100}cqw, ${(y / KARAFUN_CANVAS.height) * 100}cqh)`
 }
 
+const mixNumber = (from: number, to: number, done: number) => from + (to - from) * done
+
+/** Mixes the colors that {@link kfnColor} writes. */
+export function mixColor(from: string, to: string, done: number): string {
+  const [a, b] = [parseColor(from), parseColor(to)]
+  if (!a || !b) return to
+  const mix = (key: 'r' | 'g' | 'b') => Math.round(mixNumber(a[key], b[key], done))
+  return cssRgb({ r: mix('r'), g: mix('g'), b: mix('b') }, mixNumber(a.alpha, b.alpha, done))
+}
+
+/** Index of the keyframe in effect at `timeMs`, of keyframes in order of time; -1 before the first. */
+export const indexAt = (frames: readonly Keyframe<unknown>[], timeMs: number): number =>
+  frames.findLastIndex((frame) => frame.startMs <= timeMs)
+
+/** The share of its time that the change to `frame` has had at `timeMs`: 0 to 1. */
+export const changeTime = (frame: Keyframe<unknown> | undefined, timeMs: number): number =>
+  frame?.transitionMs ? clamp((timeMs - frame.startMs) / frame.transitionMs) : 1
+
+/** Whether a value is on its way to the next one at `timeMs`. */
+export const isChanging = (frames: readonly Keyframe<unknown>[], timeMs: number): boolean =>
+  changeTime(frames[indexAt(frames, timeMs)], timeMs) < 1
+
 /**
- * CSS duration and delay for a keyframe's transition. The delay is negative
- * after a seek, so the change is as far along as if the song had played there.
+ * CSS `will-change` for something that these tracks move: on a layer of its
+ * own, so not every step draws it again. Only while it moves, as such a layer
+ * stays blurry when it grows.
  */
-export function transitionTime(frame: CurrentKeyframe<unknown> | undefined): string {
-  return `${frame?.transitionMs ?? 0}ms ${-(frame?.lateMs ?? 0) || 0}ms`
-}
+export const willChangeFor = (timeMs: number, ...tracks: (readonly Keyframe<number>[])[]) =>
+  tracks.some((frames) => isChanging(frames, timeMs)) ? 'transform' : 'auto'
 
-/** CSS transition for `property` as a keyframe asks. */
-export function cssTransition(frame: CurrentKeyframe<unknown> | undefined, property: string): string {
-  return `${property} ${transitionTime(frame)} ${frame?.easing ?? 'linear'}`
-}
-
-/** The keyframe in effect at `timeMs`: the last one starting at or before it (frames are sorted). */
-export function valueAt<T>(frames: readonly Keyframe<T>[], timeMs: number): Keyframe<T> | undefined {
-  let lo = 0
-  let hi = frames.length - 1
-  let found: Keyframe<T> | undefined
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if (frames[mid]!.startMs <= timeMs) {
-      found = frames[mid]
-      lo = mid + 1
-    } else {
-      hi = mid - 1
-    }
+/**
+ * The value at `timeMs` of a track: keyframes in order of time, the first with
+ * a value from the start (see {@link still}). A change starts from the value of
+ * that moment, also when the last change wasn't done yet.
+ */
+export function valueAt<T>(frames: readonly Keyframe<T>[], timeMs: number): T {
+  const during = (index: number, ms: number): T => {
+    const frame = frames[index]!
+    const time = changeTime(frame, ms)
+    return frame.mix && time < 1
+      ? frame.mix(during(index - 1, frame.startMs), frame.value, frame.curve(time))
+      : frame.value
   }
-  return found
+  return during(Math.max(0, indexAt(frames, timeMs)), timeMs)
 }
 
-type Step<T> = { value: T; transitionS?: number; easing?: string }
+type Step<T> = Pick<Keyframe<T>, 'value' | 'mix'> & { transitionS?: number; curve?: Curve }
 
 /**
  * Build a keyframe track: the initial value at time 0, then one keyframe per
@@ -90,26 +96,23 @@ export function buildTrack<T>(
         startMs: Math.max(0, (anim.timeCs + globalShiftCs) * 10),
         value: step.value,
         transitionMs: Math.max(0, (step.transitionS ?? 0) * 1000),
-        easing: step.easing ?? 'linear',
+        curve: step.curve ?? curveFor('Linear'),
+        mix: step.mix,
       })
     }
   }
   return frames.sort((a, b) => a.startMs - b.startMs)
 }
 
-/** `ChgColX:TargetColor=#RRGGBBAA,FadeTime=seconds` → a step with the color mapped by `map`. */
-export function fadeStep<T>(
-  action: AnimAction,
-  type: string,
-  map: (hex: string | undefined) => T,
-): Step<T> | undefined {
-  if (action.type !== type) return undefined
-  return { value: map(action.params.TargetColor), transitionS: float(action.params.FadeTime) }
-}
-
 /** `ChgColX:TargetColor=#RRGGBBAA,FadeTime=seconds` → a CSS color step. */
-export const colorStep = (action: AnimAction, type: string, fallback: string) =>
-  fadeStep(action, type, (hex) => kfnColor(hex, fallback))
+export function colorStep(action: AnimAction, type: string, fallback: string): Step<string> | undefined {
+  if (action.type !== type) return undefined
+  return {
+    value: kfnColor(action.params.TargetColor, fallback),
+    transitionS: float(action.params.FadeTime),
+    mix: mixColor,
+  }
+}
 
 /** `ChgFloatX:TargetFloat=n,TransTime=seconds,TransType=...` → a number step. */
 export function floatStep(action: AnimAction, type: string): Step<number> | undefined {
@@ -117,7 +120,8 @@ export function floatStep(action: AnimAction, type: string): Step<number> | unde
   return {
     value: float(action.params.TargetFloat),
     transitionS: float(action.params.TransTime),
-    easing: easingFor(action.params.TransType),
+    curve: curveFor(action.params.TransType),
+    mix: mixNumber,
   }
 }
 
@@ -128,9 +132,9 @@ export interface ImageColor {
   tint: string | null
 }
 
-/** KaraFun `#RRGGBBAA` image color → opacity plus optional multiply tint. */
+/** The picture color → opacity plus optional multiply tint. */
 export function imageColor(value: string | undefined): ImageColor {
-  const c = parseKfnHex(value)
+  const c = parseColor(value)
   if (!c) return { opacity: 1, tint: null }
   const white = c.r === 255 && c.g === 255 && c.b === 255
   return { opacity: c.alpha, tint: white ? null : `rgb(${c.r} ${c.g} ${c.b})` }

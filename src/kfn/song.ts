@@ -1,14 +1,11 @@
-import { curveFor, type Curve } from './curves'
+import { curveFor } from './curves'
 import {
   buildTrack,
   colorStep,
-  fadeStep,
   floatStep,
-  imageColor,
   selTextEffect,
   still,
   transitionKind,
-  type ImageColor,
   type Keyframe,
   type SelTextEffect,
   type TransitionKind,
@@ -17,6 +14,7 @@ import { findEntry, KfnEntryType, type KfnEntry, type KfnFile } from './parseKfn
 import {
   DEFAULT_FONT_SIZE,
   float,
+  kfnColor,
   parseSongIni,
   trajectoryName,
   type Effect,
@@ -59,7 +57,6 @@ const MAX_FONT_SIZE = 100
 export interface BackdropPicture {
   entry: KfnEntry
   transition: TransitionKind
-  curve: Curve
 }
 
 /** The picture background and everything that changes it over time. */
@@ -67,7 +64,7 @@ export interface Backdrop {
   /** null: no picture, just the color. */
   image: Keyframe<BackdropPicture | null>[]
   color: Keyframe<string>[]
-  imageColor: Keyframe<ImageColor>[]
+  imageColor: Keyframe<string>[]
   offsetX: Keyframe<number>[]
   offsetY: Keyframe<number>[]
   /** Negative is closer (zoomed in). */
@@ -121,12 +118,14 @@ function lyricsEffects(e: Extract<Effect, { kind: 'lyrics' }>, shift: number): L
   }
 }
 
+const WHITE = 'rgb(255 255 255)'
+
 function backdrop(kfn: KfnFile, e: Effect | undefined, shift: number, warnings: string[]): Backdrop {
   if (e?.kind !== 'background') {
     return {
       image: still(null),
       color: still('rgb(0 0 0)'),
-      imageColor: still(imageColor(undefined)),
+      imageColor: still(WHITE),
       offsetX: still(0),
       offsetY: still(0),
       depth: still(0),
@@ -140,7 +139,7 @@ function backdrop(kfn: KfnFile, e: Effect | undefined, shift: number, warnings: 
   const first = e.image ? lookup(e.image) : undefined
   return {
     image: buildTrack<BackdropPicture | null>(
-      first ? { entry: first, transition: 'cut', curve: curveFor(undefined) } : null,
+      first ? { entry: first, transition: 'cut' } : null,
       e.animations,
       shift,
       (a) => {
@@ -149,14 +148,15 @@ function backdrop(kfn: KfnFile, e: Effect | undefined, shift: number, warnings: 
         if (!entry) return undefined // keep the previous picture
         const transition = transitionKind(a.params.Effect)
         return {
-          value: { entry, transition, curve: curveFor(a.params.TransType) },
+          value: { entry, transition },
+          curve: curveFor(a.params.TransType),
           transitionS: transition === 'cut' ? 0 : float(a.params.TransitionTime),
         }
       },
     ),
     color: buildTrack(e.color, e.animations, shift, (a) => colorStep(a, 'ChgColColor', e.color)),
-    imageColor: buildTrack(imageColor(e.imageColor), e.animations, shift, (a) =>
-      fadeStep(a, 'ChgColImageColor', imageColor),
+    imageColor: buildTrack(kfnColor(e.imageColor, WHITE), e.animations, shift, (a) =>
+      colorStep(a, 'ChgColImageColor', WHITE),
     ),
     depth: buildTrack(e.depth, e.animations, shift, (a) => floatStep(a, 'ChgFloatDepth')),
     ...offsetTracks(e, shift),

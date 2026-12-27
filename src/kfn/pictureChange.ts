@@ -1,4 +1,4 @@
-import type { Keyframe, TransitionKind } from './effects'
+import { clamp, type Keyframe, type TransitionKind } from './effects'
 import type { BackdropPicture } from './song'
 
 /** How one picture looks at a moment of a change. */
@@ -18,8 +18,6 @@ interface Pair {
 
 const HIDDEN: PictureStyle = { opacity: 0 }
 const SHOWN: PictureStyle = { opacity: 1 }
-
-const clamp = (n: number) => Math.min(1, Math.max(0, n))
 
 /**
  * As in KaraFun, the old picture fades out while the new one fades in, so it
@@ -93,20 +91,14 @@ const CHANGES: Record<TransitionKind, (done: number) => Pair> = {
 
 type Pictures = readonly Keyframe<BackdropPicture | null>[]
 
-/** The share of its time that the change to picture `index` has had at `timeMs`: 0 to 1. */
-export function changeTime(pictures: Pictures, index: number, timeMs: number): number {
-  const picture = pictures[index]
-  return picture?.transitionMs ? clamp((timeMs - picture.startMs) / picture.transitionMs) : 1
-}
-
 /**
  * How to show the pictures around picture `index`, whose change has had `time`
  * (0 to 1) of its time: the old one, the new one, and the next one, hidden but
  * loaded. `index` tells apart a change from a picture to that same picture.
  */
 export function pictureLayers(pictures: Pictures, index: number, time: number) {
-  const picture = pictures[index]?.value
-  const pair = CHANGES[time < 1 && picture ? picture.transition : 'cut'](picture?.curve(time) ?? 1)
+  const frame = pictures[index]
+  const pair = CHANGES[(time < 1 && frame?.value?.transition) || 'cut'](frame?.curve(time) ?? 1)
   return [
     { index: index - 1, style: pair.old },
     { index, style: pair.new },

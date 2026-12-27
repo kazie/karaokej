@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildKfn, songIniText } from '../src/kfn/buildKfn'
-import { changeTime, pictureLayers } from '../src/kfn/pictureChange'
+import { changeTime } from '../src/kfn/effects'
+import { pictureLayers } from '../src/kfn/pictureChange'
 import { loadSong } from '../src/kfn/song'
 import { KfnEntryType, parseKfn } from '../src/kfn/parseKfn'
 
@@ -30,7 +31,7 @@ function pictures(effect: string, to = 'b.jpg', curve = 'Linear') {
 /** The old and the new picture `seconds` into the change. */
 function during(effect: string, seconds: number, to?: string, curve?: string) {
   const image = pictures(effect, to, curve)
-  const layers = pictureLayers(image, 1, changeTime(image, 1, 10_000 + seconds * 1000))
+  const layers = pictureLayers(image, 1, changeTime(image[1], 10_000 + seconds * 1000))
   return layers.slice(0, 2).map(({ entry, style }) => [entry.name, style.transform, style.opacity])
 }
 
@@ -67,7 +68,7 @@ describe('picture changes', () => {
   it('leaves out the blurred sides only while a picture is zoomed in far', () => {
     const image = pictures('ZoomIn')
     const sides = (seconds: number) =>
-      pictureLayers(image, 1, changeTime(image, 1, 10_000 + seconds * 1000)).map(
+      pictureLayers(image, 1, changeTime(image[1], 10_000 + seconds * 1000)).map(
         ({ style }) => style['--sides'],
       )
     expect(sides(0.5)).toEqual([undefined, undefined, undefined])
@@ -105,7 +106,7 @@ describe('picture changes', () => {
 
   it('shows only the new picture when the change is over, with the next one ready', () => {
     const image = pictures('ZoomIn')
-    const layers = pictureLayers(image, 1, changeTime(image, 1, 15_000))
+    const layers = pictureLayers(image, 1, changeTime(image[1], 15_000))
     expect(layers.map(({ entry, style }) => [entry.name, style])).toEqual([
       ['a.jpg', { opacity: 0 }],
       ['b.jpg', { opacity: 1 }],
@@ -115,6 +116,6 @@ describe('picture changes', () => {
 
   it('shows the first picture from the start', () => {
     const image = pictures('ZoomIn')
-    expect(pictureLayers(image, 0, changeTime(image, 0, 0))[0]!.style).toEqual({ opacity: 1 })
+    expect(pictureLayers(image, 0, changeTime(image[0], 0))[0]!.style).toEqual({ opacity: 1 })
   })
 })
