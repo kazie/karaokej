@@ -7,12 +7,13 @@ import {
   lineWindows,
   MAX_TRAILING_SYLLABLE_MS,
   activeTracks,
-  pageOf,
+  linesOnPage,
   scrollPath,
   scrollPosition,
   trackWindows,
   shownAt,
   splitSyllables,
+  stillPages,
   syllableProgress,
 } from '../src/kfn/timeline'
 
@@ -249,19 +250,59 @@ describe('scrollPath / scrollPosition', () => {
   })
 })
 
-describe('pageOf', () => {
+describe('stillPages / linesOnPage', () => {
+  /** Pages of the given texts, sung a second apart. */
+  const pagesOf = (texts: string[], maxLines: number) =>
+    stillPages(
+      buildTimeline(
+        lyrics(
+          texts,
+          texts.filter(Boolean).map((_, i) => (i + 1) * 100),
+        ),
+      ),
+      maxLines,
+    )
   // Paragraphs: lines 0-2, then 4-9 (6 lines).
-  const t = buildTimeline(
-    lyrics(['a', 'b', 'c', '', 'd', 'e', 'f', 'g', 'h', 'i'], [1, 2, 3, 4, 5, 6, 7, 8, 9]),
-  )
+  const pages = pagesOf(['a', 'b', 'c', '', 'd', 'e', 'f', 'g', 'h', 'i'], 4)
 
-  it('shows a paragraph as one page', () => {
-    expect(pageOf(t, 1, 4)).toEqual({ start: 0, end: 2 })
+  it('makes a page of each paragraph, cut into at most maxLines', () => {
+    expect(pages.map((p) => [p.start, p.end])).toEqual([
+      [0, 2],
+      [4, 7],
+      [8, 9],
+    ])
   })
 
-  it('cuts long paragraphs into pages of at most maxLines', () => {
-    expect(pageOf(t, 4, 4)).toEqual({ start: 4, end: 7 })
-    expect(pageOf(t, 7, 4)).toEqual({ start: 4, end: 7 })
-    expect(pageOf(t, 8, 4)).toEqual({ start: 8, end: 9 })
+  it('centres each page', () => {
+    expect(pages.map((p) => p.top)).toEqual([-1, -1.5, -0.5])
+  })
+
+  it('shows one page until its last line is sung', () => {
+    expect(linesOnPage(pages, 4, true)).toEqual([4, 5, 6, 7])
+    expect(linesOnPage(pages, 7, false)).toEqual([4, 5, 6, 7])
+  })
+
+  it('brings in the next page around the last line while that is sung', () => {
+    const back2back = pagesOf(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], 4)
+    // Line 7 would cover line 3, so it waits until that is done.
+    expect(linesOnPage(back2back, 3, true)).toEqual([3, 4, 5, 6])
+    expect(linesOnPage(back2back, 4, false)).toEqual([4, 5, 6, 7])
+  })
+
+  it('has nothing to bring in after the last page', () => {
+    expect(linesOnPage(pages, 9, true)).toEqual([8, 9])
+    expect(linesOnPage([], 0, false)).toEqual([])
+  })
+
+  it('always has room for the first line of the next page', () => {
+    for (const texts of [
+      ['a', '', 'b', '', 'c'],
+      ['a', '', 'b', 'c', '', 'd'],
+      ['a', 'b', 'c', 'd', '', 'e', '', 'f', 'g'],
+    ]) {
+      const pages = pagesOf(texts, 4)
+      for (const [i, page] of pages.slice(1).entries())
+        expect(linesOnPage(pages, pages[i]!.end, true)).toContain(page.start)
+    }
   })
 })
