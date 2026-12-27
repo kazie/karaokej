@@ -1,7 +1,6 @@
 import {
   buildTrack,
   colorStep,
-  easingFor,
   fadeStep,
   floatStep,
   imageColor,
@@ -23,6 +22,7 @@ import {
   type LyricsStyle,
   type SongIni,
 } from './parseSongIni'
+import { curveFor, type Curve } from './pictureChange'
 import { decodeTextByLine } from './text'
 import { buildTimeline, type Timeline } from './timeline'
 
@@ -59,6 +59,7 @@ const MAX_FONT_SIZE = 100
 export interface BackdropPicture {
   entry: KfnEntry
   transition: TransitionKind
+  curve: Curve
 }
 
 /** The picture background and everything that changes it over time. */
@@ -139,7 +140,7 @@ function backdrop(kfn: KfnFile, e: Effect | undefined, shift: number, warnings: 
   const first = e.image ? lookup(e.image) : undefined
   return {
     image: buildTrack<BackdropPicture | null>(
-      first ? { entry: first, transition: 'cut' } : null,
+      first ? { entry: first, transition: 'cut', curve: curveFor(undefined) } : null,
       e.animations,
       shift,
       (a) => {
@@ -148,9 +149,8 @@ function backdrop(kfn: KfnFile, e: Effect | undefined, shift: number, warnings: 
         if (!entry) return undefined // keep the previous picture
         const transition = transitionKind(a.params.Effect)
         return {
-          value: { entry, transition },
+          value: { entry, transition, curve: curveFor(a.params.TransType) },
           transitionS: transition === 'cut' ? 0 : float(a.params.TransitionTime),
-          easing: easingFor(a.params.TransType),
         }
       },
     ),
