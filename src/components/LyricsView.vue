@@ -42,7 +42,7 @@ function lineWidthsInEm(timeline: Timeline, family: string): number[] {
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useValue, type Clock } from '../composables/useValue'
-import { canvasTranslate, lineMotion, NO_SEL_TEXT_EFFECT, willChangeFor } from '../kfn/effects'
+import { canvasTranslate, lineMotion, NO_SEL_TEXT_EFFECT, pushTransform, willChangeFor } from '../kfn/effects'
 import { ballAt, wipeFront } from '../kfn/wipe'
 import type { LyricsTrack } from '../kfn/song'
 import { cssRgb, parseColor, type KfnRgba } from '../kfn/parseSongIni'
@@ -55,8 +55,10 @@ import {
   scrollPosition,
   shownAt,
   stillPages,
+  sungFrom,
   syllableProgress,
   type TimedLine,
+  type TimedSyllable,
 } from '../kfn/timeline'
 import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode } from '../shared/protocol'
 
@@ -290,10 +292,14 @@ function selClass(line: TimedLine, si: number): string | undefined {
     : undefined
 }
 
-/** The focus line's syllable being sung, when the song has a selected-text effect for it. */
+/** Whether the song pushes each syllable away for a moment as it is sung. That has no `.sel-*` rule: see {@link sylStyle}. */
+const pushes = computed(() => selEffect.value.name === 'PushOneTime')
+
+/** The focus line's syllable being sung, when the song has a `.sel-*` effect for it. */
 const selSyllable = computed(() => {
   const line = focusLine.value
-  if (selEffect.value === NO_SEL_TEXT_EFFECT || !line || lineState(line) !== 'current') return null
+  if (selEffect.value === NO_SEL_TEXT_EFFECT || pushes.value || !line || lineState(line) !== 'current')
+    return null
   const t = props.clock()
   const si = line.syllables.findIndex((syl) => {
     const p = syllableProgress(syl, t)
@@ -301,6 +307,35 @@ const selSyllable = computed(() => {
   })
   return si < 0 ? null : si
 })
+
+/** Cuts a syllable's outline or shadow off at the left or right edge of its text only. */
+const CUT = {
+  left: 'inset(calc(-1 * var(--bleed)) calc(-1 * var(--bleed)) calc(-1 * var(--bleed)) calc(-1 * var(--shift, 0em)))',
+  right: 'inset(calc(-1 * var(--bleed)) var(--shift, 0em) calc(-1 * var(--bleed)) calc(-1 * var(--bleed)))',
+}
+
+/**
+ * When the song pushes syllables, each one turns to its sung color as a whole:
+ * it shows on the sung layer from its start, and on the unsung one until then.
+ * In place, it is cut where it meets one on the other layer, as the wipe would.
+ */
+function sylStyle(layer: string, line: TimedLine, si: number) {
+  if (!pushes.value) return undefined
+  const sinceSung = (syl: TimedSyllable) => props.clock() - sungFrom(line, syl)
+  const pushed = (sinceMs: number) => pushTransform(sinceMs, selEffect.value.intensity)
+
+  const sinceMs = sinceSung(line.syllables[si]!)
+  const sung = sinceMs >= 0
+  if (sung !== (layer === 'fill')) return { opacity: 0 }
+  const transform = pushed(sinceMs)
+  if (transform) return { transform }
+
+  const neighbour = line.syllables[sung ? si + 1 : si - 1]
+  if (!neighbour) return undefined
+  const neighbourSinceMs = sinceSung(neighbour)
+  const meets = neighbourSinceMs >= 0 !== sung && !pushed(neighbourSinceMs)
+  return meets ? { clipPath: sung ? CUT.right : CUT.left } : undefined
+}
 
 function visible(line: TimedLine): boolean {
   return onScreen.value.includes(line.index) && shown(line)
@@ -344,7 +379,7 @@ function sungUntil(line: TimedLine): string {
   <div
     ref="root"
     class="lyrics"
-    :class="[`motion-${lineMove}`, scrolling, { shadow: style.frameShadow, 'no-fade': !style.fade }]"
+    :class="[`motion-${lineMove}`, scrolling, { pushes, shadow: style.frameShadow, 'no-fade': !style.fade }]"
     :style="rootStyle"
   >
     <div class="scroller" :style="{ '--focus': centre }">
@@ -377,9 +412,14 @@ function sungUntil(line: TimedLine): string {
               :class="copy"
               :aria-hidden="copy === 'stroke' || undefined"
             >
-              <span v-for="(syl, si) in line.syllables" :key="si" class="syl" :class="selClass(line, si)">{{
-                syl.text
-              }}</span>
+              <span
+                v-for="(syl, si) in line.syllables"
+                :key="si"
+                class="syl"
+                :class="selClass(line, si)"
+                :style="sylStyle(layer, line, si)"
+                >{{ syl.text }}</span
+              >
             </span>
           </span>
           <span
@@ -457,6 +497,11 @@ function sungUntil(line: TimedLine): string {
   transition: opacity 0.4s;
 }
 
+/* Each line goes over the one below, where its pushed syllables land. */
+.pushes .line {
+  z-index: calc(-1 * var(--place) * var(--dir));
+}
+
 .line.past {
   opacity: 0.35;
 }
@@ -519,6 +564,11 @@ function sungUntil(line: TimedLine): string {
   );
 }
 
+/* Syllables change layer as a whole, so there is no wipe, and it would cut pushed ones: see `sylStyle`. */
+.pushes .layer {
+  clip-path: none;
+}
+
 .copy {
   display: block;
   position: relative;
@@ -537,7 +587,8 @@ function sungUntil(line: TimedLine): string {
 .shadow .stroke {
   color: var(--stroke);
   -webkit-text-stroke: 0;
-  transform: translate(calc(1.5 * var(--outline)), calc(1.5 * var(--outline)));
+  --shift: calc(1.5 * var(--outline));
+  transform: translate(var(--shift), var(--shift));
 }
 
 .text {
@@ -556,10 +607,6 @@ function sungUntil(line: TimedLine): string {
 
 .sel-JumpOneTime {
   animation: sel-jump 0.35s ease-out;
-}
-
-.sel-PushOneTime {
-  animation: sel-push 0.3s ease-out;
 }
 
 .sel-ZoomIn {
@@ -610,12 +657,6 @@ function sungUntil(line: TimedLine): string {
 @keyframes sel-jump {
   50% {
     transform: translateY(calc(-0.25em * var(--i)));
-  }
-}
-
-@keyframes sel-push {
-  40% {
-    transform: scale(calc(1 + 0.15 * var(--i)));
   }
 }
 

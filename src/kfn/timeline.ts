@@ -105,6 +105,10 @@ export function syllableProgress(syl: TimedSyllable, timeMs: number): number {
   return (timeMs - syl.start) / (syl.end - syl.start)
 }
 
+/** When a syllable shows as sung: from its start, but within its line, as sync marks can come far too late or early. */
+export const sungFrom = (line: TimedLine, syl: TimedSyllable): number =>
+  Math.min(Math.max(syl.start, line.start), line.end)
+
 /** Index of the line being sung, or else the next one to sing (the last line once the song is over). */
 export function focusLineIndex(timeline: Timeline, timeMs: number): number {
   let last = 0

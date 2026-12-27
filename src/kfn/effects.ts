@@ -212,3 +212,17 @@ export function selTextEffect(raw: string | undefined): SelTextEffect {
   if (!name || name === NO_SEL_TEXT_EFFECT.name) return NO_SEL_TEXT_EFFECT
   return { name, intensity: Math.min(3, Math.max(0.25, float(factor, 1) || 1)) }
 }
+
+const PUSH_MS = 500
+
+/**
+ * CSS `transform` of a syllable that `PushOneTime` pushes away, `sinceMs` after
+ * its start: down, to the right and a bit smaller, and back. Undefined when it is
+ * in place. Measured in KaraFun: it takes the same time for every syllable,
+ * however short, so the next one often starts while this one is on its way back.
+ */
+export function pushTransform(sinceMs: number, intensity: number): string | undefined {
+  if (sinceMs <= 0 || sinceMs >= PUSH_MS) return undefined
+  const push = Math.sin((Math.PI * sinceMs) / PUSH_MS) * intensity
+  return `translate(${0.5 * push}em, ${0.65 * push}em) scale(${1 - 0.06 * push})`
+}
