@@ -59,6 +59,19 @@ describe('loadSong', () => {
     expect(song.warnings[0]).toMatch(/gone\.mp3 not found/)
   })
 
+  it('leaves out a track that is never sung, so it takes no screen space', () => {
+    const ini = songIniText({
+      musicFile: 'm.mp3',
+      texts: ['a'],
+      syncs: [1],
+      caption: 'Lead',
+      moreLyrics: [{ texts: ['b'], syncs: [], caption: 'Backing' }],
+    })
+    const song = songFromIni(ini)
+    expect(song.lyrics.map((l) => l.caption)).toEqual(['Lead'])
+    expect(song.warnings).toContainEqual(expect.stringMatching(/1 syllables but only 0/))
+  })
+
   it('gives oversized tracks the size of the other lyrics, and keeps captions', () => {
     const ini = songIniText({
       musicFile: 'm.mp3',

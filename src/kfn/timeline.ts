@@ -3,14 +3,14 @@ import type { LyricsEffect } from './parseSongIni'
 export interface TimedSyllable {
   /** Display text, including a trailing space when a word ends here. */
   text: string
-  /** Milliseconds; `Infinity` when the file ran out of sync marks. */
+  /** Milliseconds. */
   start: number
   end: number
 }
 
 export interface TimedLine {
   index: number
-  /** Empty for a blank (paragraph break) line. */
+  /** Empty for a blank (paragraph break) line, and for one without sync marks. */
   syllables: TimedSyllable[]
   start: number
   end: number
@@ -40,18 +40,18 @@ export function splitSyllables(line: string): string[] {
   })
 }
 
+/** Time the lyrics. Text the file has no sync marks for is never sung, so it is left out. */
 export function buildTimeline(lyrics: Pick<LyricsEffect, 'texts' | 'syncs'>, globalShiftCs = 0): Timeline {
   const warnings: string[] = []
   const toMs = (cs: number) => (cs + globalShiftCs) * 10
   let next = 0
 
   const lines: TimedLine[] = lyrics.texts.map((text, index) => {
-    const syllables = splitSyllables(text).map((s): TimedSyllable => {
+    const syllables = splitSyllables(text).flatMap((s): TimedSyllable[] => {
       const cs = lyrics.syncs[next++]
-      const start = cs === undefined ? Infinity : toMs(cs)
-      return { text: s, start, end: start }
+      return cs === undefined ? [] : [{ text: s, start: toMs(cs), end: toMs(cs) }]
     })
-    return { index, syllables, start: Infinity, end: Infinity }
+    return { index, syllables, start: 0, end: 0 }
   })
 
   if (next > lyrics.syncs.length) {
@@ -129,7 +129,7 @@ export interface Gap {
 export function buildGaps(timelines: readonly Timeline[]): Gap[] {
   const sung = timelines
     .flatMap((t) => t.lines)
-    .filter((l) => l.syllables.length && Number.isFinite(l.start))
+    .filter((l) => l.syllables.length)
     .sort((a, b) => a.start - b.start)
   if (!sung.length) return []
   const gaps: Gap[] = [{ startMs: 0, endMs: sung[0]!.start }]
@@ -165,16 +165,16 @@ const ALWAYS: ShowWindow = { showFrom: -Infinity, hideAfter: Infinity }
 /**
  * Each line's {@link ShowWindow}, by line index. Lines are grouped into verses
  * split at pauses of at least `leadMs` + {@link MIN_HIDDEN_MS}; a verse shows
- * `leadMs` before it starts and {@link LINGER_MS} after it ends. Blank and
- * unsynced lines go with the verse before them. `leadMs` 0 shows every line
- * all the time. Compute once per track.
+ * `leadMs` before it starts and {@link LINGER_MS} after it ends. Blank lines go
+ * with the verse before them. `leadMs` 0 shows every line all the time.
+ * Compute once per track.
  */
 export function lineWindows(timeline: Timeline, leadMs: number): ShowWindow[] {
   if (leadMs <= 0) return timeline.lines.map(() => ALWAYS)
   let verse: ShowWindow | null = null
   let verseEnd = -Infinity
   const windows = timeline.lines.map((line) => {
-    if (!line.syllables.length || !Number.isFinite(line.start)) return verse
+    if (!line.syllables.length) return verse
     if (!verse || line.start - verseEnd >= leadMs + MIN_HIDDEN_MS) {
       verse = { showFrom: line.start - leadMs, hideAfter: 0 }
       verseEnd = -Infinity
