@@ -138,9 +138,9 @@ describe('timed effects', () => {
     const image = song.backdrop.image
     expect(image.map((f) => [f.value?.entry.name, f.value?.transition, f.transitionMs])).toEqual([
       ['demo.svg', 'cut', 0],
-      ['demo2.svg', 'crossfade', 1500], // AlphaBlending, 150 cs
+      ['demo2.svg', 'crossfade', 1500], // AlphaBlending, 1.5 s
       ['demo3.svg', 'cut', 0], // NoTransition
-      ['demo.svg', 'slide-left', 1000], // MoveLeft, 100 cs
+      ['demo.svg', 'slide-left', 1000], // MoveLeft, 1 s
     ])
     expect(song.backdrop.depth.map((f) => f.value)).toEqual([0, -2, 0])
   })

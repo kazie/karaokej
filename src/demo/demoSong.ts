@@ -126,14 +126,14 @@ export function makeDemoKfn(options: { encrypted?: boolean } = {}): Uint8Array {
     frameColor: '#010101FF',
     inactiveFrameColor: '#1E4D42FF',
     backgroundAnims: [
-      `${verse2 - 150}|ChgBgImg:LibImage=demo2.svg,Effect=AlphaBlending,TransitionTime=150,TransType=Smooth`,
+      `${verse2 - 150}|ChgBgImg:LibImage=demo2.svg,Effect=AlphaBlending,TransitionTime=1.5,TransType=Smooth`,
       `${verse3}|ChgBgImg:LibImage=demo3.svg,Effect=NoTransition,TransitionTime=0,TransType=Linear`,
-      `${verse3}|ChgFloatDepth:TargetFloat=-2,TransTime=10,TransType=Linear`,
-      `${verse3 + 40}|ChgFloatDepth:TargetFloat=0,TransTime=30,TransType=Smooth`,
-      `${lastLine}|ChgBgImg:LibImage=demo.svg,Effect=MoveLeft,TransitionTime=100,TransType=Smooth`,
+      `${verse3}|ChgFloatDepth:TargetFloat=-2,TransTime=0.1,TransType=Linear`,
+      `${verse3 + 40}|ChgFloatDepth:TargetFloat=0,TransTime=0.3,TransType=Smooth`,
+      `${lastLine}|ChgBgImg:LibImage=demo.svg,Effect=MoveLeft,TransitionTime=1,TransType=Smooth`,
     ],
     lyricsAnims: [
-      `${verse2}|ChgColActiveColor:TargetColor=#FFB347FF,FadeTime=100`,
+      `${verse2}|ChgColActiveColor:TargetColor=#FFB347FF,FadeTime=1`,
       `${lastLine}|ChgSelTextEffect:Trajectory=LittleShake*1.000000*1.000000*1.000000*1.000000`,
     ],
   })

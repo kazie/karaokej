@@ -1,5 +1,5 @@
 import { computed, type ComputedRef } from 'vue'
-import { valueAt, type Keyframe } from '../kfn/effects'
+import { valueAt, type CurrentKeyframe, type Keyframe } from '../kfn/effects'
 
 /**
  * Reads the current song position in ms. Components get this function rather
@@ -10,13 +10,20 @@ import { valueAt, type Keyframe } from '../kfn/effects'
 export type Clock = () => number
 
 /**
- * The keyframe of `frames` in effect now. `valueAt` returns the same object
- * until the next keyframe starts, so anything built from this only changes at a
- * song's keyframes, not on every animation frame.
+ * The keyframe of `frames` in effect now. This is the same object until the
+ * next keyframe starts, so anything built from it only changes at a song's
+ * keyframes, not on every animation frame.
  */
 export function useKeyframe<T>(
   frames: () => readonly Keyframe<T>[],
   clock: Clock,
-): ComputedRef<Keyframe<T> | undefined> {
-  return computed(() => valueAt(frames(), clock()))
+): ComputedRef<CurrentKeyframe<T> | undefined> {
+  let source: Keyframe<T> | undefined
+  return computed<CurrentKeyframe<T> | undefined>((previous) => {
+    const time = clock()
+    const frame = valueAt(frames(), time)
+    if (frame === source) return previous
+    source = frame
+    return frame && { ...frame, lateMs: time - frame.startMs }
+  })
 }
