@@ -42,7 +42,7 @@ function lineWidthsInEm(timeline: Timeline, family: string): number[] {
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useValue, type Clock } from '../composables/useValue'
-import { canvasTranslate, lineMotion, NO_SEL_TEXT_EFFECT, pushTransform, willChangeFor } from '../kfn/effects'
+import { canvasTranslate, lineMotion, NO_SEL_TEXT_EFFECT, pushAt, willChangeFor } from '../kfn/effects'
 import { ballAt, wipeFront } from '../kfn/wipe'
 import type { LyricsTrack } from '../kfn/song'
 import { cssRgb, parseColor, type KfnRgba } from '../kfn/parseSongIni'
@@ -276,12 +276,6 @@ const front = computed(() =>
   focusLine.value && edges.value ? wipeFront(focusLine.value, edges.value, props.clock()) : null,
 )
 
-const ballPosition = computed(() =>
-  props.ball && focusLine.value && edges.value && shown(focusLine.value)
-    ? ballAt(focusLine.value, edges.value, props.clock())
-    : null,
-)
-
 /**
  * CSS class animating the syllable being sung, per the song's selected-text
  * effect. Unknown names have no `.sel-*` rule and do nothing.
@@ -308,6 +302,23 @@ const selSyllable = computed(() => {
   return si < 0 ? null : si
 })
 
+const isSung = (line: TimedLine, syl: TimedSyllable) => props.clock() >= sungFrom(line, syl)
+/** Where the song has pushed a syllable; undefined when it is in place. */
+const pushOf = (line: TimedLine, syl: TimedSyllable) =>
+  pushes.value ? pushAt(props.clock() - sungFrom(line, syl), selEffect.value.intensity) : undefined
+
+/** CSS `transform` of the ball, which also follows the pushed syllable it is leaving. */
+const ballTransform = computed(() => {
+  const line = focusLine.value
+  if (!props.ball || !line || !edges.value || !shown(line)) return undefined
+  const ball = ballAt(line, edges.value, props.clock())
+  if (!ball) return undefined
+  const push = ball.follows && pushOf(line, ball.follows.syllable)
+  const x = push ? push.x * ball.follows!.share : 0
+  const y = push ? push.y * ball.follows!.share : 0
+  return `translate(calc(${ball.x}px + ${x}em), ${y - ball.lift * 0.55}em) scaleX(${1 / style.value.aspectRatio})`
+})
+
 /** Cuts a syllable's outline or shadow off at the left or right edge of its text only. */
 const CUT = {
   left: 'inset(calc(-1 * var(--bleed)) calc(-1 * var(--bleed)) calc(-1 * var(--bleed)) calc(-1 * var(--shift, 0em)))',
@@ -321,19 +332,16 @@ const CUT = {
  */
 function sylStyle(layer: string, line: TimedLine, si: number) {
   if (!pushes.value) return undefined
-  const sinceSung = (syl: TimedSyllable) => props.clock() - sungFrom(line, syl)
-  const pushed = (sinceMs: number) => pushTransform(sinceMs, selEffect.value.intensity)
 
-  const sinceMs = sinceSung(line.syllables[si]!)
-  const sung = sinceMs >= 0
+  const syl = line.syllables[si]!
+  const sung = isSung(line, syl)
   if (sung !== (layer === 'fill')) return { opacity: 0 }
-  const transform = pushed(sinceMs)
-  if (transform) return { transform }
+  const push = pushOf(line, syl)
+  if (push) return { transform: `translate(${push.x}em, ${push.y}em) scale(${push.scale})` }
 
   const neighbour = line.syllables[sung ? si + 1 : si - 1]
   if (!neighbour) return undefined
-  const neighbourSinceMs = sinceSung(neighbour)
-  const meets = neighbourSinceMs >= 0 !== sung && !pushed(neighbourSinceMs)
+  const meets = isSung(line, neighbour) !== sung && !pushOf(line, neighbour)
   return meets ? { clipPath: sung ? CUT.right : CUT.left } : undefined
 }
 
@@ -423,11 +431,9 @@ function sungUntil(line: TimedLine): string {
             </span>
           </span>
           <span
-            v-if="line.index === focusIndex && ballPosition"
+            v-if="line.index === focusIndex && ballTransform"
             class="ball"
-            :style="{
-              transform: `translate(${ballPosition.x}px, ${-ballPosition.lift * 0.55}em) scaleX(${1 / style.aspectRatio})`,
-            }"
+            :style="{ transform: ballTransform }"
           />
         </span>
       </p>
@@ -510,7 +516,7 @@ function sungUntil(line: TimedLine): string {
   opacity: 0;
 }
 
-/* Sits just above the glyphs; `transform` moves it every frame (x in px, lift in em). */
+/* Sits just above the glyphs; `transform` moves it every frame: see `ballTransform`. */
 .ball {
   position: absolute;
   top: 0.05em;

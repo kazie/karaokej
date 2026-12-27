@@ -8,7 +8,7 @@ import {
   mixColor,
   transitionKind,
   NO_SEL_TEXT_EFFECT,
-  pushTransform,
+  pushAt,
   selTextEffect,
   still,
   valueAt,
@@ -81,14 +81,14 @@ describe('buildTrack', () => {
   })
 })
 
-describe('pushTransform', () => {
+describe('pushAt', () => {
   it('pushes a syllable away and back in half a second', () => {
-    expect([-1, 0, 500, 5000].map((ms) => pushTransform(ms, 1))).toEqual(Array(4).fill(undefined))
-    expect(pushTransform(250, 1)).toBe('translate(0.5em, 0.65em) scale(0.94)')
+    expect([-1, 0, 500, 5000].map((ms) => pushAt(ms, 1))).toEqual(Array(4).fill(undefined))
+    expect(pushAt(250, 1)).toEqual({ x: 0.5, y: 0.65, scale: 0.94 })
   })
 
   it('pushes further with a higher intensity', () => {
-    expect(pushTransform(250, 2)).toBe('translate(1em, 1.3em) scale(0.88)')
+    expect(pushAt(250, 2)).toEqual({ x: 1, y: 1.3, scale: 0.88 })
   })
 })
 
