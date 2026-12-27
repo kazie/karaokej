@@ -19,5 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
+      - name: Check that Playwright matches the dev shell's browsers
+        run: |
+          nix_version=$(nix eval --raw --inputs-from . nixpkgs#playwright-driver.version)
+          npm_version=$(jq -r '.devDependencies["@playwright/test"]' package.json)
+          if [ "$nix_version" != "$npm_version" ]; then
+            echo "::error::Nix has Playwright $nix_version but package.json has $npm_version. Run 'pnpm playwright:sync' and commit the result."
+            exit 1
+          fi
       - name: Build dev shell
         run: nix develop --command pnpm --version
