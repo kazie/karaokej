@@ -48,6 +48,7 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 - **Site password (optional):** set `KARAOKEJ_PASSWORD` when the server is reachable from the internet. Pick a long one, because attempts are not limited. Hosts enter it once per browser. Changing it asks everyone again, while existing rooms keep working for people with the code.
 - **Pause between songs:** off by default; set its length in seconds under ⚙ on a remote (up to an hour), and whether it also follows a skipped song. The screen shows who is next with a countdown. A remote can start the next song at once, or hold the pause until someone starts it.
 - **Joining during a song:** the big QR code shows when nothing plays. To keep a small one in the corner during songs as well, turn it on under ⚙ on a remote, in the screen's toolbar, or by pressing `Q` on the screen.
+- **Background picture:** shown whole, over a blurred copy that fills the rest of the screen. To crop it to fill the screen instead, choose **Fill screen** under ⚙ on a remote.
 - **Remote:** search by title, artist or album. Accents are ignored, so "pokemon" finds "Pokémon". Tap a song to queue it, and use the **Queue** tab to reorder. The bar at the bottom controls playback. Remote phones can sleep freely: the queue lives on the server and plays on the screen, and a phone reconnects by itself when woken.
 
 ## Deploy with Podman and systemd (user service)

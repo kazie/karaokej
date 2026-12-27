@@ -176,6 +176,7 @@ onBeforeUnmount(() => {
       :lead-in-ms="state.settings.leadInMs"
       :highlight="state.settings.highlight"
       :outline="state.settings.outline"
+      :background-fit="state.settings.backgroundFit"
       @ready="onReady"
       @progress="onProgress"
       @ended="onEnded"
