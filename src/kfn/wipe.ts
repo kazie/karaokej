@@ -1,10 +1,16 @@
-import { syllableIndexAt, syllableProgress, type TimedLine } from './timeline'
+import { syllableIndexAt, syllableProgress, type TimedLine, type TimedSyllable } from './timeline'
 
 export interface BallPosition {
   /** Horizontal position in px, relative to the line. */
   x: number
   /** Height above the text, 0..1 (scaled to the font by the renderer). */
   lift: number
+  /**
+   * The syllable whose own movement the ball follows, and the share of it: 1 as
+   * the syllable starts, down to 0 at the next one's start (or the end of the
+   * last), as in KaraFun. Not set while the ball waits for the line.
+   */
+  follows?: { syllable: TimedSyllable; share: number }
 }
 
 /** How long before a line the ball starts hopping in place. */
@@ -71,5 +77,9 @@ export function ballAt(line: TimedLine, edges: readonly number[], timeMs: number
     return { x: centerOf(edges, 0), lift: hop }
   }
   // A full bounce between syllables; a smaller hop off the end of the line.
-  return { x: front, lift: Math.sin(Math.PI * step.p) * (step.last ? 0.4 : 1) }
+  return {
+    x: front,
+    lift: Math.sin(Math.PI * step.p) * (step.last ? 0.4 : 1),
+    follows: { syllable: line.syllables[step.i]!, share: 1 - step.p },
+  }
 }

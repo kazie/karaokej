@@ -14,6 +14,7 @@ import {
   shownAt,
   splitSyllables,
   stillPages,
+  sungFrom,
   syllableProgress,
 } from '../src/kfn/timeline'
 
@@ -88,6 +89,27 @@ describe('buildTimeline', () => {
     const cut = buildTimeline(lyrics(['a b', 'c/d e', 'f'], [100, 200, 300]))
     expect(cut.lines.map((l) => l.syllables.map((s) => s.text))).toEqual([['a ', 'b'], ['c'], []])
     expect(cut.lines[1]).toMatchObject({ start: 3000, end: 3000 + MAX_TRAILING_SYLLABLE_MS })
+  })
+})
+
+describe('sungFrom', () => {
+  const from = (syncs: number[]) => {
+    const { lines } = buildTimeline({ texts: ['one two', 'three four'], syncs })
+    return lines.map((line) => line.syllables.map((syl) => sungFrom(line, syl)))
+  }
+
+  it("is a syllable's start", () => {
+    expect(from([100, 200, 300, 400])).toEqual([
+      [1000, 2000],
+      [3000, 4000],
+    ])
+  })
+
+  it('stays within the line when a mark comes too late or too early', () => {
+    expect(from([100, 6000, 300, 200])).toEqual([
+      [1000, 3000],
+      [3000, 3000],
+    ])
   })
 })
 

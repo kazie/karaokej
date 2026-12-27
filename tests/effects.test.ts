@@ -8,6 +8,7 @@ import {
   mixColor,
   transitionKind,
   NO_SEL_TEXT_EFFECT,
+  pushAt,
   selTextEffect,
   still,
   valueAt,
@@ -77,6 +78,17 @@ describe('buildTrack', () => {
       [5100, -2, 300],
     ])
     expect(track[1]!.curve).toBe(curveFor('FallingBouncing'))
+  })
+})
+
+describe('pushAt', () => {
+  it('pushes a syllable away and back in half a second', () => {
+    expect([-1, 0, 500, 5000].map((ms) => pushAt(ms, 1))).toEqual(Array(4).fill(undefined))
+    expect(pushAt(250, 1)).toEqual({ x: 0.5, y: 0.65, scale: 0.94 })
+  })
+
+  it('pushes further with a higher intensity', () => {
+    expect(pushAt(250, 2)).toEqual({ x: 1, y: 1.3, scale: 0.88 })
   })
 })
 

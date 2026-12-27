@@ -16,7 +16,7 @@ const fills = (t: number) =>
 describe('wipe and bouncing ball', () => {
   it('has each syllable half filled exactly when the ball lands on its centre', () => {
     line.syllables.forEach((syl, i) => {
-      expect(ballAt(line, edges, syl.start)).toEqual({ x: centres[i], lift: 0 })
+      expect(ballAt(line, edges, syl.start)).toMatchObject({ x: centres[i], lift: 0 })
       expect(wipeFront(line, edges, syl.start)).toBe(centres[i])
       expect(fillFraction(edges, centres[i]!, i)).toBe(0.5)
     })
@@ -40,12 +40,22 @@ describe('wipe and bouncing ball', () => {
   it('finishes the line by the end of the last syllable', () => {
     expect(fills(3250)).toEqual([1, 1, 1, 0.75])
     expect(fills(10_000)).toEqual([1, 1, 1, 1])
-    expect(ballAt(line, edges, 10_000)).toEqual({ x: 100, lift: expect.closeTo(0) })
+    expect(ballAt(line, edges, 10_000)).toMatchObject({ x: 100, lift: expect.closeTo(0) })
   })
 
   it('hops in place only during the countdown before the line', () => {
     expect(ballAt(line, edges, -5000)).toEqual({ x: 10, lift: 0 })
     expect(ballAt(line, edges, 500)!.lift).toBeCloseTo(0.6)
+  })
+
+  it('has the ball follow each syllable less and less until the next one starts', () => {
+    const [first, second, , last] = line.syllables
+    const follows = (t: number) => ballAt(line, edges, t)!.follows
+    expect(follows(999)).toBeUndefined()
+    expect(follows(1000)).toEqual({ syllable: first, share: 1 })
+    expect(follows(1250)).toEqual({ syllable: first, share: 0.5 })
+    expect(follows(1500)).toEqual({ syllable: second, share: 1 })
+    expect(follows(10_000)).toEqual({ syllable: last, share: 0 })
   })
 
   it('needs a measurement for every syllable', () => {
