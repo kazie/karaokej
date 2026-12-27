@@ -1,3 +1,4 @@
+import { easingFor } from './curves'
 import { float, kfnColor, parseKfnHex, type AnimAction, type Animation } from './parseSongIni'
 import type { MotionMode } from '../shared/protocol'
 
@@ -48,18 +49,6 @@ export function transitionTime(frame: CurrentKeyframe<unknown> | undefined): str
 /** CSS transition for `property` as a keyframe asks. */
 export function cssTransition(frame: CurrentKeyframe<unknown> | undefined, property: string): string {
   return `${property} ${transitionTime(frame)} ${frame?.easing ?? 'linear'}`
-}
-
-const EASINGS: [RegExp, string][] = [
-  [/^linear$/i, 'linear'],
-  [/^smooth$/i, 'ease-in-out'],
-  [/bounc|falling/i, 'cubic-bezier(0.34, 1.56, 0.64, 1)'],
-  [/^bend/i, 'ease-out'],
-]
-
-/** Map a KaraFun `TransType` to a CSS easing function. */
-export function easingFor(transType: string | undefined): string {
-  return EASINGS.find(([pattern]) => pattern.test(transType ?? ''))?.[1] ?? 'ease-in-out'
 }
 
 /** The keyframe in effect at `timeMs`: the last one starting at or before it (frames are sorted). */
