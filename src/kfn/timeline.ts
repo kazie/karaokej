@@ -46,13 +46,19 @@ export function buildTimeline(lyrics: Pick<LyricsEffect, 'texts' | 'syncs'>, glo
   const toMs = (cs: number) => (cs + globalShiftCs) * 10
   let next = 0
 
-  const lines: TimedLine[] = lyrics.texts.map((text, index) => {
-    const syllables = splitSyllables(text).flatMap((s): TimedSyllable[] => {
-      const cs = lyrics.syncs[next++]
-      return cs === undefined ? [] : [{ text: s, start: toMs(cs), end: toMs(cs) }]
-    })
-    return { index, syllables, start: 0, end: 0 }
-  })
+  const lines: TimedLine[] = lyrics.texts
+    .map(splitSyllables)
+    // One blank line is enough of a gap: more of them would only push the next line off the screen.
+    .filter((syllables, i, all) => syllables.length || !i || all[i - 1]!.length)
+    .map((syllables, index) => ({
+      index,
+      syllables: syllables.flatMap((text): TimedSyllable[] => {
+        const cs = lyrics.syncs[next++]
+        return cs === undefined ? [] : [{ text, start: toMs(cs), end: toMs(cs) }]
+      }),
+      start: 0,
+      end: 0,
+    }))
 
   if (next > lyrics.syncs.length) {
     warnings.push(`Lyrics have ${next} syllables but only ${lyrics.syncs.length} sync marks`)
@@ -70,8 +76,9 @@ export function buildTimeline(lyrics: Pick<LyricsEffect, 'texts' | 'syncs'>, glo
           ? Math.max(syl.start, following)
           : Math.min(nextLineStart, syl.start + MAX_TRAILING_SYLLABLE_MS)
     })
-    line.start = line.syllables[0]!.start
     line.end = line.syllables[line.syllables.length - 1]!.end
+    // A line marked far too late would otherwise hold up every line after it.
+    line.start = Math.min(line.syllables[0]!.start, line.end)
   })
 
   // Blank lines sit between their neighbours in time.
@@ -231,7 +238,7 @@ export interface ScrollPoint {
 
 /**
  * How lyrics scroll smoothly. As a line starts, the centre is halfway between
- * it and the line sung before it, also past blank lines, so neither is far
+ * it and the line sung before it, also past a blank line, so neither is far
  * off. The lyrics glide until the next line starts, so a pause slows them down.
  * Compute once per track and look up with {@link scrollPosition}.
  */

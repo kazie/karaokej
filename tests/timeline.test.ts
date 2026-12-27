@@ -52,6 +52,22 @@ describe('buildTimeline', () => {
     expect(t.lines[1]).toMatchObject({ syllables: [], start: 4000, end: 4000 })
   })
 
+  it('keeps one of several blank lines in a row', () => {
+    const { lines } = buildTimeline(lyrics(['', '', 'a', '', '', '', 'b', '', 'c'], [100, 200, 300]))
+    expect(lines.map((l) => l.syllables[0]?.text ?? '')).toEqual(['', 'a', '', 'b', '', 'c'])
+    expect(lines.map((l) => l.index)).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('never starts a line later than it ends, even with a sync mark far too late', () => {
+    const late = buildTimeline(lyrics(['a', 'b', 'c'], [100, 90_000, 500]))
+    expect(late.lines.map((l) => [l.start, l.end])).toEqual([
+      [1000, 2500],
+      [5000, 5000],
+      [5000, 6500],
+    ])
+    expect(lineWindows(late, 3000).every((w) => shownAt(w, 5500))).toBe(true)
+  })
+
   it('does not let a trailing syllable overlap the next line', () => {
     const tight = buildTimeline(lyrics(['a', 'b'], [100, 120]))
     expect(tight.lines[0]!.end).toBe(1200)
@@ -231,9 +247,14 @@ describe('scrollPath / scrollPosition', () => {
     expect(position(99_000)).toBe(3.5) // rests after the last line
   })
 
-  it('shares the way past blank lines, so the line being sung stays near the centre', () => {
+  it('stays within a line of the line being sung, however many blank lines there are', () => {
     const position = at(['a', '', '', '', 'b'], [100, 300])
-    expect(position(3000)).toBe(2) // "a" is two lines past the centre, and "b" two lines before it
+    expect(position(3000)).toBe(1) // "a" is one line past the centre, and "b" one line before it
+  })
+
+  it('keeps going when a line is marked far too late', () => {
+    const position = at(['a', 'b', 'c', 'd', 'e'], [100, 300, 90_000, 700, 900])
+    expect([1000, 3000, 7000, 9000].map(position)).toEqual([-0.5, 0.5, 1.5, 3.5])
   })
 
   it('never jumps or turns back, even when sync marks are out of order', () => {
