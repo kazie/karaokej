@@ -135,7 +135,7 @@ const showVideo = computed(() => !videoEnded.value || !!props.video?.displayLast
         v-for="layer in layers"
         :key="layer.index"
         class="picture"
-        :style="{ backgroundImage: `url(${imageUrls.get(layer.entry)})`, ...layer.style }"
+        :style="{ '--picture': `url(${imageUrls.get(layer.entry)})`, ...layer.style }"
       />
       <div v-if="tint.tint && layers.length" class="tint" :style="{ backgroundColor: tint.tint }" />
     </div>
@@ -170,9 +170,10 @@ const showVideo = computed(() => !videoEnded.value || !!props.video?.displayLast
   inset: 0;
 }
 
-.picture {
-  background-position: center;
-  background-size: cover;
+.fill .picture,
+.whole .picture::before,
+.whole .picture::after {
+  background: var(--picture) center / cover no-repeat;
 }
 
 /* The whole picture, over a blurred copy that fills the screen. Both are inside the layer, so transitions move them as one. */
@@ -185,19 +186,16 @@ const showVideo = computed(() => !videoEnded.value || !!props.video?.displayLast
   content: '';
   position: absolute;
   inset: 0;
-  background: inherit;
 }
 
 .whole .picture::before {
-  display: var(--sides, block);
   /* Reaches past the edges, where the blur fades out. */
   inset: -8cqmin;
-  filter: blur(4cqmin);
+  filter: var(--blur, blur(4cqmin));
 }
 
 .whole .picture::after {
   background-size: contain;
-  background-repeat: no-repeat;
 }
 
 .tint {
