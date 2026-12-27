@@ -5,5 +5,5 @@
     "types": ["node", "vite/client"],
     "lib": ["ES2023", "ESNext.Temporal", "DOM"]
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "server/**/*.ts", "tests/**/*.ts", "env.d.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "server/**/*.ts", "tests/**/*.ts", "e2e/**/*.ts", "env.d.ts"]
 }
