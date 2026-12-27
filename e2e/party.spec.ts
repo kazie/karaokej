@@ -1,6 +1,7 @@
-import { devices, expect, test } from '@playwright/test'
+import { devices, expect, test, type Browser } from '@playwright/test'
 
-test('a phone queues a song and the screen plays it', async ({ browser }) => {
+/** A room with a screen, and a phone that has queued the demo song. `errors` collects both pages' errors. */
+async function startParty(browser: Browser) {
   const screen = await (await browser.newContext()).newPage()
   const phone = await (await browser.newContext(devices['Pixel 7'])).newPage()
   const errors: Error[] = []
@@ -17,6 +18,11 @@ test('a phone queues a song and the screen plays it', async ({ browser }) => {
   await phone.getByRole('link', { name: 'A remote' }).click()
   await phone.getByRole('button', { name: 'Demo Song' }).click()
   await phone.getByRole('button', { name: 'Add to queue' }).click()
+  return { screen, phone, errors }
+}
+
+test('a phone queues a song and the screen plays it', async ({ browser }) => {
+  const { screen, phone, errors } = await startParty(browser)
   await expect(phone.getByRole('region', { name: 'Now playing' })).toContainText('Demo Song')
 
   // The lyrics follow the sound, so this also proves that the song really plays.
@@ -26,6 +32,20 @@ test('a phone queues a song and the screen plays it', async ({ browser }) => {
   await expect(second).toContainClass('future')
   await expect(second).toContainClass('current')
   await expect(first).toContainClass('past')
+
+  expect(errors).toEqual([])
+})
+
+test('a phone changes how the background picture fits the screen', async ({ browser }) => {
+  const { screen, phone, errors } = await startParty(browser)
+  const picture = screen.locator('.picture').first()
+  /** Only the whole picture is drawn as a copy on top; one that fills the screen is the element's own background. */
+  const fit = () => picture.evaluate((el) => getComputedStyle(el, '::after').backgroundSize)
+
+  await expect.poll(fit).toBe('contain')
+  await phone.getByRole('button', { name: 'Settings' }).click()
+  await phone.getByLabel('Background picture').selectOption('Fill screen')
+  await expect.poll(fit).not.toBe('contain')
 
   expect(errors).toEqual([])
 })

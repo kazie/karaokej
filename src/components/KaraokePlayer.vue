@@ -7,7 +7,7 @@ import { entryBlob, unplayableMusic, type KaraokeSong } from '../kfn/song'
 import { useKeyframe, type Clock } from '../composables/useKeyframe'
 import { useObjectUrl } from '../composables/useObjectUrl'
 import { buildGaps, countdownStart, gapAt, type Gap } from '../kfn/timeline'
-import type { HighlightMode, OutlineWidth, PlaybackRequest } from '../shared/protocol'
+import type { BackgroundFit, HighlightMode, OutlineWidth, PlaybackRequest } from '../shared/protocol'
 import { errorMessage, isAbortError } from '../shared/errors'
 
 const props = withDefaults(
@@ -26,6 +26,7 @@ const props = withDefaults(
     leadInMs?: number
     highlight?: HighlightMode
     outline?: OutlineWidth
+    backgroundFit?: BackgroundFit
     /** Show the native audio controls (for stories and local testing). */
     controls?: boolean
   }>(),
@@ -38,6 +39,7 @@ const props = withDefaults(
     leadInMs: 0,
     highlight: 'wipe',
     outline: 'normal',
+    backgroundFit: 'whole',
     controls: false,
   },
 )
@@ -231,6 +233,7 @@ defineExpose({ play })
       <BackgroundLayer
         :backdrop="song.backdrop"
         :video="song.video"
+        :fit="backgroundFit"
         :clock="clock"
         :playing="audioPlaying"
         :playback-rate="playbackRate"

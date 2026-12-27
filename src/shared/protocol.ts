@@ -45,6 +45,10 @@ export const HIGHLIGHT_MODES: readonly HighlightMode[] = ['wipe', 'instant']
 export type OutlineWidth = 'thin' | 'normal' | 'thick' | 'extra'
 export const OUTLINE_WIDTHS: readonly OutlineWidth[] = ['thin', 'normal', 'thick', 'extra']
 
+/** How background pictures fit the screen: all of the picture, over a blurred copy, or cropped to fill it. */
+export type BackgroundFit = 'whole' | 'fill'
+export const BACKGROUND_FITS: readonly BackgroundFit[] = ['whole', 'fill']
+
 export interface SessionSettings {
   /** Skip long intros and interludes automatically, to the countdown. */
   autoSkipInterludes: boolean
@@ -52,6 +56,7 @@ export interface SessionSettings {
   leadInMs: number
   highlight: HighlightMode
   outline: OutlineWidth
+  backgroundFit: BackgroundFit
   /** Pause between two songs, so the next singer can get ready; 0 for none, at most {@link MAX_BREAK_MS}. */
   breakMs: number
   /** Whether a skipped song is followed by that pause too. */

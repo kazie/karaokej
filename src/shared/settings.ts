@@ -1,4 +1,5 @@
 import {
+  BACKGROUND_FITS,
   HIGHLIGHT_MODES,
   MAX_BREAK_MS,
   MAX_LEAD_IN_MS,
@@ -11,6 +12,7 @@ export const DEFAULT_SETTINGS: SessionSettings = {
   leadInMs: 3000,
   highlight: 'wipe',
   outline: 'normal',
+  backgroundFit: 'whole',
   breakMs: 0,
   breakAfterSkip: true,
   showQr: false,
@@ -32,6 +34,7 @@ const FIELDS: { [K in keyof SessionSettings]: (v: unknown) => SessionSettings[K]
   leadInMs: msUpTo(MAX_LEAD_IN_MS),
   highlight: oneOf(HIGHLIGHT_MODES),
   outline: oneOf(OUTLINE_WIDTHS),
+  backgroundFit: oneOf(BACKGROUND_FITS),
   breakMs: msUpTo(MAX_BREAK_MS),
   breakAfterSkip: bool,
   showQr: bool,

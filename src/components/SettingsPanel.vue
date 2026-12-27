@@ -4,6 +4,7 @@ import SecondsField from './SecondsField.vue'
 import {
   MAX_BREAK_MS,
   MAX_LEAD_IN_MS,
+  type BackgroundFit,
   type HighlightMode,
   type OutlineWidth,
   type SessionSettings,
@@ -22,6 +23,7 @@ const OUTLINE_LABELS: Record<OutlineWidth, string> = {
   thick: 'Thick',
   extra: 'Extra thick',
 }
+const FIT_LABELS: Record<BackgroundFit, string> = { whole: 'Whole picture', fill: 'Fill screen' }
 /** Bumped to draw the controls afresh when a change was not sent, so they show the settings as they are. */
 const redraw = ref(0)
 
@@ -41,6 +43,7 @@ const autoSkipInterludes = setting('autoSkipInterludes')
 const leadInMs = setting('leadInMs')
 const highlight = setting('highlight')
 const outline = setting('outline')
+const backgroundFit = setting('backgroundFit')
 const breakMs = setting('breakMs')
 const breakAfterSkip = setting('breakAfterSkip')
 const showQr = setting('showQr')
@@ -78,6 +81,12 @@ const showQr = setting('showQr')
       Text outline
       <select v-model="outline" class="input-compact">
         <option v-for="(label, width) in OUTLINE_LABELS" :key="width" :value="width">{{ label }}</option>
+      </select>
+    </label>
+    <label>
+      Background picture
+      <select v-model="backgroundFit" class="input-compact">
+        <option v-for="(label, fit) in FIT_LABELS" :key="fit" :value="fit">{{ label }}</option>
       </select>
     </label>
     <p class="settings-note">These settings apply for everyone in this room.</p>

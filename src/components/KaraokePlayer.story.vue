@@ -5,10 +5,12 @@ import { speedLabel } from '../format'
 import { nextRequest } from '../shared/session'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 import {
+  BACKGROUND_FITS,
   HIGHLIGHT_MODES,
   OUTLINE_WIDTHS,
   SEEK_STEP_MS,
   SPEED_STEPS,
+  type BackgroundFit,
   type HighlightMode,
   type NewPlaybackRequest,
   type OutlineWidth,
@@ -24,11 +26,13 @@ const state = reactive({
   leadInMs: DEFAULT_SETTINGS.leadInMs,
   highlight: 'wipe' as HighlightMode,
   outline: DEFAULT_SETTINGS.outline as OutlineWidth,
+  backgroundFit: DEFAULT_SETTINGS.backgroundFit as BackgroundFit,
   playbackRate: 1,
   request: null as PlaybackRequest | null,
 })
 const highlights = HIGHLIGHT_MODES.map((m) => ({ label: m, value: m }))
 const outlines = OUTLINE_WIDTHS.map((w) => ({ label: w, value: w }))
+const fits = BACKGROUND_FITS.map((f) => ({ label: f, value: f }))
 const speeds = SPEED_STEPS.map((s) => ({ label: speedLabel(s), value: s }))
 
 /** Mimic the session: each request gets the next sequence number. */
@@ -58,6 +62,7 @@ function onFile(event: Event): void {
         <HstNumber v-model="state.leadInMs" title="Show lyrics ahead (ms, 0 = always)" :step="500" />
         <HstButtonGroup v-model="state.highlight" title="Highlight" :options="highlights" />
         <HstButtonGroup v-model="state.outline" title="Outline" :options="outlines" />
+        <HstButtonGroup v-model="state.backgroundFit" title="Background picture" :options="fits" />
         <HstSelect v-model="state.playbackRate" title="Speed" :options="speeds" />
         <HstButton @click="send({ kind: 'restart' })">Restart</HstButton>
         <HstButton @click="send({ kind: 'seekBy', deltaMs: -SEEK_STEP_MS })">−10 s</HstButton>

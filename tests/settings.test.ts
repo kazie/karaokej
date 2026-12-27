@@ -24,6 +24,7 @@ describe('parseSettings', () => {
       leadInMs: 2000,
       highlight: 7,
       outline: 'huge',
+      backgroundFit: 'stretch',
       removedSetting: true,
     }
     expect(parseSettings(stored)).toEqual({ ...DEFAULT_SETTINGS, leadInMs: 2000 })

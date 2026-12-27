@@ -5,6 +5,7 @@ import { useObjectUrl } from '../composables/useObjectUrl'
 import { canvasTranslate, cssTransition, latestFrame, type TransitionKind } from '../kfn/effects'
 import type { KfnEntry } from '../kfn/parseKfn'
 import { entryBlob, sniffMime, type Backdrop, type VideoBackground } from '../kfn/song'
+import type { BackgroundFit } from '../shared/protocol'
 
 /**
  * The song's background: timed pictures (with crossfades, tint, position and
@@ -14,12 +15,14 @@ const props = withDefaults(
   defineProps<{
     backdrop: Backdrop
     video?: VideoBackground | null
+    /** How pictures fit the screen; a video always shows whole. */
+    fit?: BackgroundFit
     /** Current song position (ms). */
     clock: Clock
     playing?: boolean
     playbackRate?: number
   }>(),
-  { video: null, playing: false, playbackRate: 1 },
+  { video: null, fit: 'whole', playing: false, playbackRate: 1 },
 )
 
 /** Re-seek the video when it drifts further than this from the audio. */
@@ -194,7 +197,7 @@ const showVideo = computed(() => !videoEnded.value || !!props.video?.displayLast
     class="background"
     :style="{ backgroundColor: color?.value, transition: cssTransition(color, 'background-color') }"
   >
-    <div class="pictures" :style="pictureStyle">
+    <div class="pictures" :class="fit" :style="pictureStyle">
       <div v-for="layer in layers" :key="layer.url" class="picture" :class="layer.cls" :style="layer.style" />
       <div
         v-if="tint?.value.tint"
@@ -236,6 +239,30 @@ const showVideo = computed(() => !videoEnded.value || !!props.video?.displayLast
 .picture {
   background-position: center;
   background-size: cover;
+}
+
+/* The whole picture, over a blurred copy that fills the screen. Both are inside the layer, so transitions move them as one. */
+.whole .picture {
+  overflow: hidden;
+}
+
+.whole .picture::before,
+.whole .picture::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: inherit;
+}
+
+.whole .picture::before {
+  /* Reaches past the edges, where the blur fades out. */
+  inset: -8cqmin;
+  filter: blur(4cqmin);
+}
+
+.whole .picture::after {
+  background-size: contain;
+  background-repeat: no-repeat;
 }
 
 /* Above the pictures, including one sliding in on top (z-index 1). */
