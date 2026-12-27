@@ -5,8 +5,8 @@ import { pictureLayers } from '../src/kfn/pictureChange'
 import { loadSong } from '../src/kfn/song'
 import { KfnEntryType, parseKfn } from '../src/kfn/parseKfn'
 
-/** Pictures a.jpg, then `to` with `effect` from 10 s to 14 s, then c.jpg at 20 s. */
-function pictures(effect: string, to = 'b.jpg', curve = 'Linear') {
+/** Pictures a.jpg, then `to` with `effect` from 10 s to 14 s, then c.jpg, fading in for 4 s from `cAt` (s). */
+function pictures(effect: string, to = 'b.jpg', curve = 'Linear', cAt = 20) {
   const ini = songIniText({
     musicFile: 'm.mp3',
     backgroundImage: 'a.jpg',
@@ -14,7 +14,7 @@ function pictures(effect: string, to = 'b.jpg', curve = 'Linear') {
     syncs: [1],
     backgroundAnims: [
       `1000|ChgBgImg:LibImage=${to},Effect=${effect},TransitionTime=4,TransType=${curve}`,
-      '2000|ChgBgImg:LibImage=c.jpg,Effect=NoTransition,TransitionTime=0,TransType=Linear',
+      `${cAt * 100}|ChgBgImg:LibImage=c.jpg,Effect=AlphaBlending,TransitionTime=4,TransType=Linear`,
     ],
   })
   const entry = (name: string, type: number, data = new Uint8Array(1)) => ({ name, type, data })
@@ -38,12 +38,12 @@ function during(effect: string, seconds: number, to?: string, curve?: string) {
 describe('picture changes', () => {
   it('slides move the old picture out with the new one right behind it', () => {
     expect(during('MoveTop', 1)).toEqual([
-      ['a.jpg', 'translate(0%, -25%)', 1],
-      ['b.jpg', 'translate(0%, 75%)', 1],
+      ['a.jpg', 'translateY(calc(-1 * max(0%, 25% - 2px)))', 1],
+      ['b.jpg', 'translateY(calc(-1 * -75%))', 1],
     ])
     expect(during('MoveRight', 1)).toEqual([
-      ['a.jpg', 'translate(25%, 0%)', 1],
-      ['b.jpg', 'translate(-75%, 0%)', 1],
+      ['a.jpg', 'translateX(calc(1 * max(0%, 25% - 2px)))', 1],
+      ['b.jpg', 'translateX(calc(1 * -75%))', 1],
     ])
   })
 
@@ -65,28 +65,35 @@ describe('picture changes', () => {
     expect(during('ZoomInFade', 3)[1]).toEqual(['b.jpg', 'scale(7.25)', 0.5])
   })
 
-  it('leaves out the blurred sides only while a picture is zoomed in far', () => {
+  it('leaves the copy behind a picture sharp only while it is zoomed in far', () => {
     const image = pictures('ZoomIn')
-    const sides = (seconds: number) =>
+    const blur = (seconds: number) =>
       pictureLayers(image, 1, changeTime(image[1], 10_000 + seconds * 1000)).map(
-        ({ style }) => style['--sides'],
+        ({ style }) => style['--blur'],
       )
-    expect(sides(0.5)).toEqual([undefined, undefined, undefined])
-    expect(sides(1.5)).toEqual(['none', undefined, undefined])
-    expect(sides(2.5)).toEqual([undefined, 'none', undefined])
+    expect(blur(0.5)).toEqual([undefined, undefined, undefined])
+    expect(blur(1.5)).toEqual(['none', undefined, undefined])
+    expect(blur(2.5)).toEqual([undefined, 'none', undefined])
   })
 
   it('moves a picture that is changed to itself', () => {
-    expect(during('MoveTop', 2, 'a.jpg')).toEqual([
-      ['a.jpg', 'translate(0%, -50%)', 1],
-      ['a.jpg', 'translate(0%, 50%)', 1],
-    ])
+    const styles = (to: string) => during('MoveTop', 2, to).map(([, ...style]) => style)
+    expect(styles('a.jpg')).toEqual(styles('b.jpg'))
   })
 
   it('fades the old picture out as the new one fades in', () => {
     expect(during('AlphaBlending', 1)).toEqual([
       ['a.jpg', undefined, 0.75],
       ['b.jpg', undefined, 0.25],
+    ])
+  })
+
+  it('starts a change that comes early from the previous picture alone, as in KaraFun', () => {
+    const image = pictures('AlphaBlending', 'b.jpg', 'Linear', 12)
+    const layers = pictureLayers(image, 2, changeTime(image[2], 13_000))
+    expect(layers.map(({ entry, style }) => [entry.name, style.opacity])).toEqual([
+      ['b.jpg', 0.75],
+      ['c.jpg', 0.25],
     ])
   })
 

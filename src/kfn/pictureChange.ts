@@ -6,8 +6,9 @@ export interface PictureStyle {
   opacity: number
   transform?: string
   clipPath?: string
-  /** `none` hides the blurred sides, which are far too heavy to draw when zoomed in, and off the screen by then. */
-  '--sides'?: 'none'
+  willChange?: 'transform'
+  /** `none` leaves the copy behind the picture sharp; see {@link MAX_BLURRED_SCALE}. */
+  '--blur'?: 'none'
 }
 
 /** Both pictures at a moment of a change; the new one is on top. */
@@ -29,12 +30,21 @@ function crossfade(done: number): Pair {
   return { old: { opacity: 1 - share }, new: { opacity: share } }
 }
 
-/** The new picture follows right behind the old one, in the direction (x, y). */
+/**
+ * The new picture follows right behind the old one. They usually meet between
+ * two pixels, where a thin line would show. Measured in Chromium, it takes two
+ * things to prevent that: with a GPU, the old picture staying 2 px back, under
+ * the new one; without a GPU, a layer for each.
+ */
 const slide =
-  (x: number, y: number) =>
+  (axis: 'X' | 'Y', sign: 1 | -1) =>
   (done: number): Pair => {
-    const at = (n: number) => ({ opacity: 1, transform: `translate(${x * n * 100}%, ${y * n * 100}%)` })
-    return { old: at(done), new: at(done - 1) }
+    const at = (distance: string): PictureStyle => ({
+      opacity: 1,
+      willChange: 'transform',
+      transform: `translate${axis}(calc(${sign} * ${distance}))`,
+    })
+    return { old: at(`max(0%, ${done * 100}% - 2px)`), new: at(`${(done - 1) * 100}%`) }
   }
 
 /** The new picture is uncovered from the edges where `sides` (top, right, bottom, left) is 1. */
@@ -48,8 +58,8 @@ const wipe =
     },
   })
 
-/** Zoomed in more than this, a picture covers the screen without its blurred sides, unless it is very narrow. */
-const COVERING = 3
+/** Zoomed in more than this, the blur is far too heavy to draw, and most pictures cover the copy behind them. */
+const MAX_BLURRED_SCALE = 3
 
 /**
  * The old picture zooms away in the first half, and the new one zooms into
@@ -62,7 +72,7 @@ const zoom =
     const at = (away: number): PictureStyle => ({
       opacity: fade ? clamp(1 - away) : 1,
       transform: `scale(${size(away)})`,
-      ...(Math.abs(size(away)) > COVERING && { '--sides': 'none' }),
+      ...(Math.abs(size(away)) > MAX_BLURRED_SCALE && { '--blur': 'none' }),
     })
     return done < 0.5 ? { old: at(2 * done), new: HIDDEN } : { old: HIDDEN, new: at(2 - 2 * done) }
   }
@@ -75,10 +85,10 @@ const zoomOut = (away: number) => 1 - away
 const CHANGES: Record<TransitionKind, (done: number) => Pair> = {
   cut: () => ({ old: HIDDEN, new: SHOWN }),
   crossfade,
-  'slide-left': slide(-1, 0),
-  'slide-right': slide(1, 0),
-  'slide-up': slide(0, -1),
-  'slide-down': slide(0, 1),
+  'slide-left': slide('X', -1),
+  'slide-right': slide('X', 1),
+  'slide-up': slide('Y', -1),
+  'slide-down': slide('Y', 1),
   'wipe-left': wipe(0, 0, 0, 1),
   'wipe-right': wipe(0, 1, 0, 0),
   'wipe-up': wipe(1, 0, 0, 0),
