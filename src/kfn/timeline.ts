@@ -223,6 +223,41 @@ export function activeTracks(windows: readonly ShowWindow[][], timeMs: number, f
   return Number.isFinite(latest) ? windows.flatMap((ws, i) => (lastEnd(ws) === latest ? [i] : [])) : []
 }
 
+/** A moment on the way of smoothly scrolling lyrics: at `atMs`, line `position` (with a fraction) is in the centre. */
+export interface ScrollPoint {
+  atMs: number
+  position: number
+}
+
+/**
+ * How lyrics scroll smoothly. As a line starts, the centre is halfway between
+ * it and the line sung before it, also past blank lines, so neither is far
+ * off. The lyrics glide until the next line starts, so a pause slows them down.
+ * Compute once per track and look up with {@link scrollPosition}.
+ */
+export function scrollPath(timeline: Timeline): ScrollPoint[] {
+  const path: ScrollPoint[] = []
+  const add = (atMs: number, position: number) => {
+    // Sync marks can be out of order; the lyrics never turn back for that.
+    if (atMs > (path.at(-1)?.atMs ?? -Infinity)) path.push({ atMs, position })
+  }
+  const sung = timeline.lines.filter((l) => l.syllables.length)
+  sung.forEach((line, i) => add(line.start, ((sung[i - 1]?.index ?? line.index - 1) + line.index) / 2))
+  const last = sung.at(-1)
+  if (last) add(last.end, last.index + 0.5)
+  return path
+}
+
+/** Which line is in the centre at `timeMs`, with a fraction between lines. */
+export function scrollPosition(path: readonly ScrollPoint[], timeMs: number): number {
+  const i = path.findIndex((p) => p.atMs > timeMs)
+  const from = path[i - 1]
+  const to = path[i]
+  // Before the first point or after the last one.
+  if (!from || !to) return (to ?? path.at(-1))?.position ?? 0
+  return from.position + ((to.position - from.position) * (timeMs - from.atMs)) / (to.atMs - from.atMs)
+}
+
 /** A run of lines shown together by `Still` lyrics: indices `start` to `end` inclusive. */
 export interface Page {
   start: number

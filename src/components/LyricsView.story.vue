@@ -5,7 +5,16 @@ import { DUET_LINES, GROUP_SINGERS, makeDemoKfn } from '../demo/demoSong'
 import { parseKfn } from '../kfn/parseKfn'
 import type { LyricsStyle } from '../kfn/parseSongIni'
 import { loadSong } from '../kfn/song'
-import { HIGHLIGHT_MODES, OUTLINE_WIDTHS, type HighlightMode, type OutlineWidth } from '../shared/protocol'
+import {
+  HIGHLIGHT_MODES,
+  MOTION_MODES,
+  OUTLINE_WIDTHS,
+  SCROLLING_MODES,
+  type HighlightMode,
+  type MotionMode,
+  type OutlineWidth,
+  type ScrollingMode,
+} from '../shared/protocol'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 
 const timeline = loadSong(parseKfn(makeDemoKfn())).lyrics[0]!.timeline
@@ -23,6 +32,8 @@ const state = reactive({
   leadInMs: DEFAULT_SETTINGS.leadInMs,
   highlight: 'wipe' as HighlightMode,
   outline: 'normal' as OutlineWidth,
+  scrolling: DEFAULT_SETTINGS.scrolling as ScrollingMode,
+  motion: DEFAULT_SETTINGS.motion as MotionMode,
   frameWidth: 3,
   colors: {
     activeColor: '#c7e55c',
@@ -101,6 +112,8 @@ const fonts = ['Arial', 'Verdana', 'Georgia', 'Trebuchet MS', 'Courier New', 'Co
 }))
 const highlights = HIGHLIGHT_MODES.map((m) => ({ label: m, value: m }))
 const outlines = OUTLINE_WIDTHS.map((w) => ({ label: w, value: w }))
+const scrollings = SCROLLING_MODES.map((m) => ({ label: m, value: m }))
+const motionModes = MOTION_MODES.map((m) => ({ label: m, value: m }))
 const alignments = ['left', 'center', 'right'].map((a) => ({ label: a, value: a }))
 /** KaraFun trajectories we support: scroll up (the usual), scroll down, or a still page at a time. */
 const motions = [
@@ -124,6 +137,8 @@ const motions = [
           :lead-in-ms="state.leadInMs"
           :highlight="state.highlight"
           :outline="state.outline"
+          :scrolling="state.scrolling"
+          :motion="state.motion"
         />
       </div>
       <template #controls>
@@ -149,7 +164,9 @@ const motions = [
         <HstSlider v-model="state.fontSize" title="Font size (KaraFun points)" :min="8" :max="40" :step="1" />
         <HstSlider v-model="state.fontScale" title="Font scale" :min="0.1" :max="1" :step="0.05" />
         <HstButtonGroup v-model="state.alignment" title="Alignment" :options="alignments" />
-        <HstButtonGroup v-model="state.trajectory" title="Motion" :options="motions" />
+        <HstButtonGroup v-model="state.trajectory" title="The song's motion" :options="motions" />
+        <HstButtonGroup v-model="state.motion" title="Who decides the motion" :options="motionModes" />
+        <HstButtonGroup v-model="state.scrolling" title="Scrolling" :options="scrollings" />
         <HstCheckbox v-model="state.fade" title="Fade lines in and out" />
         <HstCheckbox v-model="state.compact" title="Compact (duet band)" />
       </template>

@@ -77,11 +77,11 @@ describe('imageColor / selTextEffect', () => {
 
 describe('lineMotion', () => {
   it('maps KaraFun trajectories to how lines move', () => {
-    expect(lineMotion('PlainBottomToTop')).toBe('up')
-    expect(lineMotion('PlainTopToBottom')).toBe('down')
-    expect(lineMotion('Still')).toBe('still')
-    expect(lineMotion('CrazyCircles')).toBe('up')
-    expect(lineMotion(undefined)).toBe('up')
+    expect(lineMotion('PlainBottomToTop', 'song')).toBe('up')
+    expect(lineMotion('PlainTopToBottom', 'song')).toBe('down')
+    expect(lineMotion('Still', 'song')).toBe('still')
+    expect(lineMotion('CrazyCircles', 'song')).toBe('up')
+    expect(lineMotion(undefined, 'song')).toBe('up')
   })
 })
 

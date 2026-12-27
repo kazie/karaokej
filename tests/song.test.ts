@@ -9,6 +9,7 @@ import {
 } from '../src/demo/demoSong'
 import { buildKfn, songIniText } from '../src/kfn/buildKfn'
 import { KfnEntryType, parseKfn } from '../src/kfn/parseKfn'
+import { lineMotion } from '../src/kfn/effects'
 import { loadSong, mimeType, sniffMime, unplayableMusic } from '../src/kfn/song'
 import { buildGaps, lineWindows, shownAt } from '../src/kfn/timeline'
 
@@ -166,6 +167,8 @@ describe('timed effects', () => {
       [0, 'PlainBottomToTop'],
       [5000, 'Still'],
     ])
+    expect(frames.map((f) => lineMotion(f.value, 'song'))).toEqual(['up', 'still'])
+    expect(frames.map((f) => lineMotion(f.value, 'up'))).toEqual(['up', 'up'])
   })
 
   it('keeps the previous picture and warns when an image is missing; lookup ignores case', () => {

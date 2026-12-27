@@ -3,7 +3,9 @@ import {
   HIGHLIGHT_MODES,
   MAX_BREAK_MS,
   MAX_LEAD_IN_MS,
+  MOTION_MODES,
   OUTLINE_WIDTHS,
+  SCROLLING_MODES,
   type SessionSettings,
 } from './protocol'
 
@@ -12,6 +14,8 @@ export const DEFAULT_SETTINGS: SessionSettings = {
   leadInMs: 3000,
   highlight: 'wipe',
   outline: 'normal',
+  scrolling: 'smooth',
+  motion: 'song',
   backgroundFit: 'whole',
   breakMs: 0,
   breakAfterSkip: true,
@@ -34,6 +38,8 @@ const FIELDS: { [K in keyof SessionSettings]: (v: unknown) => SessionSettings[K]
   leadInMs: msUpTo(MAX_LEAD_IN_MS),
   highlight: oneOf(HIGHLIGHT_MODES),
   outline: oneOf(OUTLINE_WIDTHS),
+  scrolling: oneOf(SCROLLING_MODES),
+  motion: oneOf(MOTION_MODES),
   backgroundFit: oneOf(BACKGROUND_FITS),
   breakMs: msUpTo(MAX_BREAK_MS),
   breakAfterSkip: bool,
