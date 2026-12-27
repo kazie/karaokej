@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Clock } from '../composables/useKeyframe'
+import type { Clock } from '../composables/useValue'
 import { countdownStart, type Gap } from '../kfn/timeline'
 
 /** Gaps shorter than this before the countdown get no progress bar. */

@@ -1,32 +1,64 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildTrack,
-  cssTransition,
   floatStep,
   imageColor,
+  isChanging,
   lineMotion,
+  mixColor,
   transitionKind,
   NO_SEL_TEXT_EFFECT,
   selTextEffect,
+  still,
   valueAt,
 } from '../src/kfn/effects'
+import { curveFor } from '../src/kfn/curves'
 import { parseAnimation } from '../src/kfn/parseSongIni'
 
-const frames = [
-  { startMs: 0, value: 'a', transitionMs: 0, easing: 'linear' },
-  { startMs: 1000, value: 'b', transitionMs: 500, easing: 'ease-in-out' },
-  { startMs: 5000, value: 'c', transitionMs: 0, easing: 'linear' },
-]
+const depth = (value: number, seconds: number, transType = 'Linear') =>
+  `ChgFloatDepth:TargetFloat=${value},TransTime=${seconds},TransType=${transType}`
+const depthTrack = (...anims: string[]) =>
+  buildTrack(
+    10,
+    anims.map((text) => parseAnimation(text)!),
+    0,
+    (a) => floatStep(a, 'ChgFloatDepth'),
+  )
+/** 10, then to 20 from 1 s, back to 0 from 3 s, before that is done, and 5 at 9 s. */
+const numbers = depthTrack(`100|${depth(20, 4)}`, `300|${depth(0, 1)}`, `900|${depth(5, 0)}`)
 
 describe('valueAt', () => {
-  it('returns the last keyframe at or before the time', () => {
-    expect(valueAt(frames, -1)).toBeUndefined()
-    expect(valueAt(frames, 0)?.value).toBe('a')
-    expect(valueAt(frames, 999)?.value).toBe('a')
-    expect(valueAt(frames, 1000)?.value).toBe('b')
-    expect(valueAt(frames, 4999)?.value).toBe('b')
-    expect(valueAt(frames, 1e9)?.value).toBe('c')
-    expect(valueAt([], 0)).toBeUndefined()
+  it('holds each value until the next one starts, and changes at once when it cannot be mixed', () => {
+    const names = [...still('a'), { ...still('b')[0]!, startMs: 1000, transitionMs: 500 }]
+    expect([-1, 0, 999, 1000, 1e9].map((ms) => valueAt(names, ms))).toEqual(['a', 'a', 'a', 'b', 'b'])
+  })
+
+  it('moves to a new value over the time it asks for', () => {
+    expect([999, 1000, 2000].map((ms) => valueAt(numbers, ms))).toEqual([10, 10, 12.5])
+    expect([4000, 8999, 9000].map((ms) => valueAt(numbers, ms))).toEqual([0, 0, 5])
+  })
+
+  it('starts from where the last change was when it is not done yet', () => {
+    expect([3000, 3500].map((ms) => valueAt(numbers, ms))).toEqual([15, 7.5])
+  })
+
+  it('follows the curve, also past the end', () => {
+    const bounce = depthTrack(`0|${depth(20, 1, 'Bounce3')}`)
+    expect(valueAt(bounce, 860)).toBeCloseTo(21.8, 0)
+  })
+})
+
+describe('isChanging', () => {
+  it('is true only while a value is on its way', () => {
+    expect([0, 999, 1000, 2999, 3000, 3999, 4000, 9000].filter((ms) => isChanging(numbers, ms))).toEqual([
+      1000, 2999, 3000, 3999,
+    ])
+  })
+})
+
+describe('mixColor', () => {
+  it('mixes colors and their transparency', () => {
+    expect(mixColor('rgb(0 0 0)', 'rgb(255 100 0 / 0)', 0.5)).toBe('rgb(128 50 0 / 0.5)')
   })
 })
 
@@ -44,20 +76,7 @@ describe('buildTrack', () => {
       [1100, -1, 0],
       [5100, -2, 300],
     ])
-    expect(track[1]!.easing).toMatch(/cubic-bezier/)
-  })
-})
-
-describe('cssTransition', () => {
-  const fade = { startMs: 1000, value: 0, transitionMs: 5000, easing: 'linear' }
-
-  it('animates as long as the keyframe asks', () => {
-    expect(cssTransition({ ...fade, lateMs: 0 }, 'opacity')).toBe('opacity 5000ms 0ms linear')
-    expect(cssTransition(undefined, 'opacity')).toBe('opacity 0ms 0ms linear')
-  })
-
-  it('starts partway after a seek, so a change that is long over does not run again', () => {
-    expect(cssTransition({ ...fade, lateMs: 60_000 }, 'opacity')).toBe('opacity 5000ms -60000ms linear')
+    expect(track[1]!.curve).toBe(curveFor('FallingBouncing'))
   })
 })
 

@@ -3,8 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import BackgroundLayer from './BackgroundLayer.vue'
 import InterludeOverlay from './InterludeOverlay.vue'
 import LyricsStage from './LyricsStage.vue'
+import { still } from '../kfn/effects'
 import { entryBlob, unplayableMusic, type KaraokeSong } from '../kfn/song'
-import { useKeyframe, type Clock } from '../composables/useKeyframe'
+import { useValue, type Clock } from '../composables/useValue'
 import { useObjectUrl } from '../composables/useObjectUrl'
 import { buildGaps, countdownStart, gapAt, type Gap } from '../kfn/timeline'
 import type {
@@ -93,8 +94,7 @@ const gaps = computed(() => buildGaps(props.song.lyrics.map((l) => l.timeline)))
 /** The gap we're in, if any; the same object while it lasts. */
 const gap = computed(() => gapAt(gaps.value, time.value))
 /** The lyrics' sung color right now (songs may animate it), for the countdown. */
-const sungFrame = useKeyframe(() => props.song.lyrics[0]?.effects.activeColor ?? [], clock)
-const sungColor = computed(() => sungFrame.value?.value ?? '#fff')
+const sungColor = useValue(() => props.song.lyrics[0]?.effects.activeColor ?? still('#fff'), clock)
 
 /** Whether `ready` was emitted for the current song. Declared before the song watcher, which runs immediately. */
 let reportedReady = false

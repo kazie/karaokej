@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch, watchEffect } from 'vue'
-import { useKeyframe, type Clock } from '../composables/useKeyframe'
+import { useValue, type Clock } from '../composables/useValue'
 import { useObjectUrl } from '../composables/useObjectUrl'
-import { canvasTranslate, cssTransition, latestFrame } from '../kfn/effects'
+import { canvasTranslate, changeTime, imageColor, indexAt, willChangeFor } from '../kfn/effects'
 import type { KfnEntry } from '../kfn/parseKfn'
-import { changeTime, pictureLayers } from '../kfn/pictureChange'
+import { pictureLayers } from '../kfn/pictureChange'
 import { entryBlob, sniffMime, type Backdrop, type VideoBackground } from '../kfn/song'
 import type { BackgroundFit } from '../shared/protocol'
 
@@ -42,29 +42,27 @@ watchEffect((onCleanup) => {
   onCleanup(() => urls.forEach((url) => URL.revokeObjectURL(url)))
 })
 
-// Each track's keyframe now; the styles below only change at keyframes (see useKeyframe).
-const color = useKeyframe(() => props.backdrop.color, props.clock)
-const tint = useKeyframe(() => props.backdrop.imageColor, props.clock)
-const offsetX = useKeyframe(() => props.backdrop.offsetX, props.clock)
-const offsetY = useKeyframe(() => props.backdrop.offsetY, props.clock)
-const depth = useKeyframe(() => props.backdrop.depth, props.clock)
+const color = useValue(() => props.backdrop.color, props.clock)
+const pictureColor = useValue(() => props.backdrop.imageColor, props.clock)
+const tint = computed(() => imageColor(pictureColor.value))
+const offsetX = useValue(() => props.backdrop.offsetX, props.clock)
+const offsetY = useValue(() => props.backdrop.offsetY, props.clock)
+const depth = useValue(() => props.backdrop.depth, props.clock)
 
-const index = computed(() => {
-  const time = props.clock()
-  return props.backdrop.image.findLastIndex((frame) => frame.startMs <= time)
-})
+const index = computed(() => indexAt(props.backdrop.image, props.clock()))
 // Stays 1 between changes, so the layers below only change every frame during one.
-const time = computed(() => changeTime(props.backdrop.image, index.value, props.clock()))
+const time = computed(() => changeTime(props.backdrop.image[index.value], props.clock()))
 const layers = computed(() => pictureLayers(props.backdrop.image, index.value, time.value))
 
+const willChange = computed(() =>
+  willChangeFor(props.clock(), props.backdrop.offsetX, props.backdrop.offsetY, props.backdrop.depth),
+)
 const pictureStyle = computed(() => {
-  const scale = Math.max(0.2, 1 - 0.08 * (depth.value?.value ?? 0))
-  // Offset and depth share one transform; animate it the way the most recent change asks.
-  const move = latestFrame(offsetX.value, offsetY.value, depth.value)
+  const scale = Math.max(0.2, 1 - 0.08 * depth.value)
   return {
-    transform: `${canvasTranslate(offsetX.value?.value, offsetY.value?.value)} scale(${scale})`,
-    transition: `${cssTransition(move, 'transform')}, ${cssTransition(tint.value, 'opacity')}`,
-    opacity: tint.value?.value.opacity ?? 1,
+    transform: `${canvasTranslate(offsetX.value, offsetY.value)} scale(${scale})`,
+    opacity: tint.value.opacity,
+    willChange: willChange.value,
   }
 })
 
@@ -131,10 +129,7 @@ const showVideo = computed(() => !videoEnded.value || !!props.video?.displayLast
 </script>
 
 <template>
-  <div
-    class="background"
-    :style="{ backgroundColor: color?.value, transition: cssTransition(color, 'background-color') }"
-  >
+  <div class="background" :style="{ backgroundColor: color }">
     <div class="pictures" :class="fit" :style="pictureStyle">
       <div
         v-for="layer in layers"
@@ -142,11 +137,7 @@ const showVideo = computed(() => !videoEnded.value || !!props.video?.displayLast
         class="picture"
         :style="{ backgroundImage: `url(${imageUrls.get(layer.entry)})`, ...layer.style }"
       />
-      <div
-        v-if="tint?.value.tint"
-        class="tint"
-        :style="{ backgroundColor: tint.value.tint, transition: cssTransition(tint, 'background-color') }"
-      />
+      <div v-if="tint.tint && layers.length" class="tint" :style="{ backgroundColor: tint.tint }" />
     </div>
     <video
       v-if="videoUrl"

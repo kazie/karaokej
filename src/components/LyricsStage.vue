@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import LyricsView from './LyricsView.vue'
-import type { Clock } from '../composables/useKeyframe'
+import type { Clock } from '../composables/useValue'
 import type { LyricsTrack } from '../kfn/song'
 import { activeTracks, trackWindows } from '../kfn/timeline'
 import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode } from '../shared/protocol'
