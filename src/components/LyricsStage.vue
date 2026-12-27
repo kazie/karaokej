@@ -4,7 +4,7 @@ import LyricsView from './LyricsView.vue'
 import type { Clock } from '../composables/useValue'
 import type { LyricsTrack } from '../kfn/song'
 import { activeTracks, trackWindows } from '../kfn/timeline'
-import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode } from '../shared/protocol'
+import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode, TextWeight } from '../shared/protocol'
 
 /**
  * A song's lyric tracks, one band each. Duets keep a band per singer for the
@@ -23,6 +23,7 @@ const props = withDefaults(
     leadInMs?: number
     highlight?: HighlightMode
     outline?: OutlineWidth
+    textWeight?: TextWeight
     scrolling?: ScrollingMode
     motion?: MotionMode
   }>(),
@@ -33,6 +34,7 @@ const props = withDefaults(
     leadInMs: 0,
     highlight: 'wipe',
     outline: 'normal',
+    textWeight: 'song',
     scrolling: 'smooth',
     motion: 'song',
   },
@@ -77,6 +79,7 @@ const showCaptions = computed(() => props.tracks.length > 1)
         :lead-in-ms="leadInMs"
         :highlight="highlight"
         :outline="outline"
+        :text-weight="textWeight"
         :scrolling="scrolling"
         :motion="motion"
       />

@@ -10,6 +10,7 @@ import {
   type OutlineWidth,
   type ScrollingMode,
   type SessionSettings,
+  type TextWeight,
 } from '../shared/protocol'
 
 const props = defineProps<{
@@ -25,6 +26,7 @@ const OUTLINE_LABELS: Record<OutlineWidth, string> = {
   thick: 'Thick',
   extra: 'Extra thick',
 }
+const WEIGHT_LABELS: Record<TextWeight, string> = { song: 'Follow the song', bold: 'Always bold' }
 const SCROLLING_LABELS: Record<ScrollingMode, string> = { smooth: 'Smooth', lines: 'Line by line' }
 const MOTION_LABELS: Record<MotionMode, string> = { song: 'Follow the song', up: 'Always scroll up' }
 const FIT_LABELS: Record<BackgroundFit, string> = { whole: 'Whole picture', fill: 'Fill screen' }
@@ -47,6 +49,7 @@ const autoSkipInterludes = setting('autoSkipInterludes')
 const leadInMs = setting('leadInMs')
 const highlight = setting('highlight')
 const outline = setting('outline')
+const textWeight = setting('textWeight')
 const scrolling = setting('scrolling')
 const motion = setting('motion')
 const backgroundFit = setting('backgroundFit')
@@ -87,6 +90,12 @@ const showQr = setting('showQr')
       Text outline
       <select v-model="outline" class="input-compact">
         <option v-for="(label, width) in OUTLINE_LABELS" :key="width" :value="width">{{ label }}</option>
+      </select>
+    </label>
+    <label>
+      Bold text
+      <select v-model="textWeight" class="input-compact">
+        <option v-for="(label, weight) in WEIGHT_LABELS" :key="weight" :value="weight">{{ label }}</option>
       </select>
     </label>
     <label>

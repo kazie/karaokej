@@ -10,10 +10,12 @@ import {
   MOTION_MODES,
   OUTLINE_WIDTHS,
   SCROLLING_MODES,
+  TEXT_WEIGHTS,
   type HighlightMode,
   type MotionMode,
   type OutlineWidth,
   type ScrollingMode,
+  type TextWeight,
 } from '../shared/protocol'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 
@@ -32,6 +34,7 @@ const state = reactive({
   leadInMs: DEFAULT_SETTINGS.leadInMs,
   highlight: 'wipe' as HighlightMode,
   outline: 'normal' as OutlineWidth,
+  textWeight: DEFAULT_SETTINGS.textWeight as TextWeight,
   scrolling: DEFAULT_SETTINGS.scrolling as ScrollingMode,
   motion: DEFAULT_SETTINGS.motion as MotionMode,
   frameWidth: 3,
@@ -47,6 +50,8 @@ const state = reactive({
   stripes: false,
   fontFamily: 'Arial',
   fontSize: 18,
+  bold: false,
+  italic: false,
   alignment: 'center' as LyricsStyle['alignment'],
   trajectory: 'PlainBottomToTop',
   fade: true,
@@ -100,6 +105,8 @@ const style = computed<Partial<LyricsStyle>>(() => ({
   ...Object.fromEntries(COLORS.map(({ key }) => [key, withAlpha(state.colors[key], state.alpha[key])])),
   fontFamily: state.fontFamily,
   fontSize: state.fontSize,
+  bold: state.bold,
+  italic: state.italic,
   alignment: state.alignment,
   trajectory: state.trajectory,
   fade: state.fade,
@@ -112,6 +119,7 @@ const fonts = ['Arial', 'Verdana', 'Georgia', 'Trebuchet MS', 'Courier New', 'Co
 }))
 const highlights = HIGHLIGHT_MODES.map((m) => ({ label: m, value: m }))
 const outlines = OUTLINE_WIDTHS.map((w) => ({ label: w, value: w }))
+const weights = TEXT_WEIGHTS.map((w) => ({ label: w, value: w }))
 const scrollings = SCROLLING_MODES.map((m) => ({ label: m, value: m }))
 const motionModes = MOTION_MODES.map((m) => ({ label: m, value: m }))
 const alignments = ['left', 'center', 'right'].map((a) => ({ label: a, value: a }))
@@ -137,6 +145,7 @@ const motions = [
           :lead-in-ms="state.leadInMs"
           :highlight="state.highlight"
           :outline="state.outline"
+          :text-weight="state.textWeight"
           :scrolling="state.scrolling"
           :motion="state.motion"
         />
@@ -161,6 +170,9 @@ const motions = [
         />
         <HstCheckbox v-model="state.stripes" title="Striped background (see through the lyrics)" />
         <HstSelect v-model="state.fontFamily" title="Font" :options="fonts" />
+        <HstCheckbox v-model="state.bold" title="Bold in the song" />
+        <HstCheckbox v-model="state.italic" title="Italic in the song" />
+        <HstButtonGroup v-model="state.textWeight" title="Who decides if text is bold" :options="weights" />
         <HstSlider v-model="state.fontSize" title="Font size (KaraFun points)" :min="8" :max="40" :step="1" />
         <HstSlider v-model="state.fontScale" title="Font scale" :min="0.1" :max="1" :step="0.05" />
         <HstButtonGroup v-model="state.alignment" title="Alignment" :options="alignments" />

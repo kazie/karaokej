@@ -15,6 +15,7 @@ import type {
   OutlineWidth,
   PlaybackRequest,
   ScrollingMode,
+  TextWeight,
 } from '../shared/protocol'
 import { errorMessage, isAbortError } from '../shared/errors'
 
@@ -34,6 +35,7 @@ const props = withDefaults(
     leadInMs?: number
     highlight?: HighlightMode
     outline?: OutlineWidth
+    textWeight?: TextWeight
     scrolling?: ScrollingMode
     motion?: MotionMode
     backgroundFit?: BackgroundFit
@@ -49,6 +51,7 @@ const props = withDefaults(
     leadInMs: 0,
     highlight: 'wipe',
     outline: 'normal',
+    textWeight: 'song',
     scrolling: 'smooth',
     motion: 'song',
     backgroundFit: 'whole',
@@ -257,6 +260,7 @@ defineExpose({ play })
         :lead-in-ms="leadInMs"
         :highlight="highlight"
         :outline="outline"
+        :text-weight="textWeight"
         :scrolling="scrolling"
         :motion="motion"
       />

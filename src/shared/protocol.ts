@@ -45,6 +45,10 @@ export const HIGHLIGHT_MODES: readonly HighlightMode[] = ['wipe', 'instant']
 export type OutlineWidth = 'thin' | 'normal' | 'thick' | 'extra'
 export const OUTLINE_WIDTHS: readonly OutlineWidth[] = ['thin', 'normal', 'thick', 'extra']
 
+/** Who decides whether lyrics are bold: the song, or always bold, which is easier to read from a distance. */
+export type TextWeight = 'song' | 'bold'
+export const TEXT_WEIGHTS: readonly TextWeight[] = ['song', 'bold']
+
 /** How lyrics scroll: gliding all the time, or a whole line at a time. */
 export type ScrollingMode = 'smooth' | 'lines'
 export const SCROLLING_MODES: readonly ScrollingMode[] = ['smooth', 'lines']
@@ -64,6 +68,7 @@ export interface SessionSettings {
   leadInMs: number
   highlight: HighlightMode
   outline: OutlineWidth
+  textWeight: TextWeight
   scrolling: ScrollingMode
   motion: MotionMode
   backgroundFit: BackgroundFit

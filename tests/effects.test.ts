@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildTrack,
   floatStep,
+  fontWeight,
   imageColor,
   isChanging,
   lineMotion,
@@ -78,6 +79,21 @@ describe('buildTrack', () => {
       [5100, -2, 300],
     ])
     expect(track[1]!.curve).toBe(curveFor('FallingBouncing'))
+  })
+})
+
+describe('fontWeight', () => {
+  const plain = { bold: false, fontFamily: 'Arial' }
+
+  it('follows the song, unless the room wants all lyrics bold', () => {
+    expect(fontWeight(plain, 'song')).toBe('normal')
+    expect(fontWeight({ ...plain, bold: true }, 'song')).toBe('bold')
+    expect(fontWeight(plain, 'bold')).toBe('bold')
+  })
+
+  it('keeps heavy fonts heavy where they are not installed', () => {
+    expect(fontWeight({ ...plain, fontFamily: 'Arial Black' }, 'song')).toBe('bold')
+    expect(fontWeight({ ...plain, fontFamily: 'Impact' }, 'song')).toBe('bold')
   })
 })
 

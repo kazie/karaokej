@@ -22,6 +22,8 @@ export type IniSection = Map<string, string>
 export interface LyricsStyle {
   fontFamily: string
   fontSize: number
+  bold: boolean
+  italic: boolean
   /** CSS colors converted from KaraFun `#RRGGBBAA`. */
   activeColor: string
   inactiveColor: string
@@ -188,7 +190,7 @@ export const trajectoryName = (value: string | undefined): string => (value ?? '
 export const DEFAULT_FRAME_WIDTH = 2
 
 /** KaraFun's font size when a file doesn't give one. */
-export const DEFAULT_FONT_SIZE = 18
+const DEFAULT_FONT_SIZE = 18
 
 /** `FrameType`: `Frame3` → width 3, `NoFrame` / `NoBorder` → 0, `Shadow` → a drop shadow. */
 export function frameType(value: string | undefined): { width: number; shadow: boolean } {
@@ -199,13 +201,23 @@ export function frameType(value: string | undefined): { width: number; shadow: b
   return { width: m ? parseInt(m[1]!, 10) : DEFAULT_FRAME_WIDTH, shadow: false }
 }
 
+/** `Font=<name>*<size>`, where the size also holds the style: 256 more is bold, 512 more italic (530 is 18 in italics). */
+export function parseFont(value = ''): Pick<LyricsStyle, 'fontFamily' | 'fontSize' | 'bold' | 'italic'> {
+  const [fontFamily, size] = value.split('*')
+  const sizeAndStyle = float(size, DEFAULT_FONT_SIZE)
+  return {
+    fontFamily: fontFamily || 'Arial',
+    fontSize: sizeAndStyle % 256 || DEFAULT_FONT_SIZE,
+    bold: (sizeAndStyle & 256) !== 0,
+    italic: (sizeAndStyle & 512) !== 0,
+  }
+}
+
 function parseStyle(s: IniSection): LyricsStyle {
-  const [fontFamily = 'Arial', size] = (s.get('Font') ?? '').split('*')
   const align = (s.get('Alignment') ?? 'Center').toLowerCase()
   const frame = frameType(s.get('FrameType'))
   return {
-    fontFamily: fontFamily || 'Arial',
-    fontSize: float(size, DEFAULT_FONT_SIZE) || DEFAULT_FONT_SIZE,
+    ...parseFont(s.get('Font')),
     activeColor: kfnColor(s.get('ActiveColor'), 'rgb(255 64 64)'),
     inactiveColor: kfnColor(s.get('InactiveColor'), 'rgb(255 255 255)'),
     frameColor: kfnColor(s.get('FrameColor'), 'rgb(0 0 0)'),
