@@ -25,6 +25,10 @@ updates:
       # Keep Node types in line with the LTS in .nvmrc.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # Follows the browsers in the Nix dev shell (see the nix entry below).
+      - dependency-name: '@playwright/test'
+      - dependency-name: playwright
+      - dependency-name: playwright-core
 
   - package-ecosystem: docker
     directory: /
@@ -37,8 +41,8 @@ updates:
       - dependency-name: node
         update-types: ['version-update:semver-major']
 
-  # The Nix dev shell's nixpkgs (flake.lock). Merged by hand: CI doesn't build the dev shell, so a green run says
-  # nothing about it.
+  # The Nix dev shell's nixpkgs (flake.lock). Merges by itself once nix.yml passes; if its Playwright check fails,
+  # run `pnpm playwright:sync` on the PR's branch.
   - package-ecosystem: nix
     directory: /
     schedule:

@@ -22,7 +22,14 @@
           packages = with pkgs; [
             nodejs_26 # .nvmrc
             pnpm_12 # package.json's packageManager (pnpm switches itself to that exact version)
+            ffmpeg-headless # joins and converts Playwright's recordings
           ];
+          # These browsers only work with the same version of @playwright/test: `pnpm playwright:sync` installs it.
+          # Only Chromium: Firefox and WebKit would add hundreds of MB.
+          env.PLAYWRIGHT_BROWSERS_PATH = pkgs.playwright-driver.browsers.override {
+            withFirefox = false;
+            withWebkit = false;
+          };
         };
       });
     };
