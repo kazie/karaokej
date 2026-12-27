@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildTrack,
+  cssTransition,
   easingFor,
   floatStep,
   imageColor,
@@ -42,9 +43,9 @@ describe('easingFor', () => {
 })
 
 describe('buildTrack', () => {
-  it('turns animations into sorted keyframes in ms, with the global shift applied', () => {
+  it('turns starts in cs and lengths in seconds into sorted keyframes in ms, with the global shift applied', () => {
     const anims = [
-      parseAnimation('500|ChgFloatDepth:TargetFloat=-2,TransTime=10,TransType=Linear')!,
+      parseAnimation('500|ChgFloatDepth:TargetFloat=-2,TransTime=0.3,TransType=Linear')!,
       parseAnimation(
         '100|ChgFloatDepth:TargetFloat=-1,TransTime=0,TransType=FallingBouncing|ChgColColor:TargetColor=#FFFFFF,FadeTime=0',
       )!,
@@ -53,9 +54,22 @@ describe('buildTrack', () => {
     expect(track.map((f) => [f.startMs, f.value, f.transitionMs])).toEqual([
       [0, 0, 0],
       [1100, -1, 0],
-      [5100, -2, 100],
+      [5100, -2, 300],
     ])
     expect(track[1]!.easing).toMatch(/cubic-bezier/)
+  })
+})
+
+describe('cssTransition', () => {
+  const fade = { startMs: 1000, value: 0, transitionMs: 5000, easing: 'linear' }
+
+  it('animates as long as the keyframe asks', () => {
+    expect(cssTransition({ ...fade, lateMs: 0 }, 'opacity')).toBe('opacity 5000ms 0ms linear')
+    expect(cssTransition(undefined, 'opacity')).toBe('opacity 0ms 0ms linear')
+  })
+
+  it('starts partway after a seek, so a change that is long over does not run again', () => {
+    expect(cssTransition({ ...fade, lateMs: 60_000 }, 'opacity')).toBe('opacity 5000ms -60000ms linear')
   })
 })
 

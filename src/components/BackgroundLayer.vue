@@ -50,22 +50,16 @@ const offsetY = useKeyframe(() => props.backdrop.offsetY, props.clock)
 const depth = useKeyframe(() => props.backdrop.depth, props.clock)
 
 /**
- * How far into the current picture change we are, taken when it starts: a
- * seek into (or past) a transition then shows it from there instead of
- * replaying it from the start.
+ * How a new picture comes in over the old one, which stays put underneath: the
+ * CSS animation (`enter-<name>`), where it starts from, and whether it also
+ * fades in. Slides are named for the way the picture moves, wipes for the way
+ * the edge travels.
  */
-const elapsedMs = ref(0)
-watch(imageFrame, (frame) => (elapsedMs.value = frame ? Math.max(0, props.clock() - frame.startMs) : 0), {
-  immediate: true,
-})
-
-/**
- * Transitions where the new picture comes in over the old one, which stays put
- * underneath: the CSS animation (`enter-<name>`), where it starts from, and
- * whether it also fades in. Slides are named for the way the picture moves,
- * wipes for the way the edge travels.
- */
-const ENTRANCES: Partial<Record<TransitionKind, { name: 'move' | 'wipe'; from: string; fade?: boolean }>> = {
+const ENTRANCES: Record<
+  Exclude<TransitionKind, 'cut'>,
+  { name: 'move' | 'wipe'; from: string; fade?: boolean }
+> = {
+  crossfade: { name: 'move', from: 'none', fade: true },
   'slide-left': { name: 'move', from: 'translateX(100%)' },
   'slide-right': { name: 'move', from: 'translateX(-100%)' },
   'slide-up': { name: 'move', from: 'translateY(100%)' },
@@ -88,25 +82,27 @@ const ENTRANCES: Partial<Record<TransitionKind, { name: 'move' | 'wipe'; from: s
 const layers = computed(() => {
   const frames = props.backdrop.image
   const frame = imageFrame.value
-  const i = frame ? frames.indexOf(frame) : -1
+  const i = frame ? frames.findLastIndex((f) => f.startMs === frame.startMs) : -1
   const previous = frames[i - 1]?.value?.entry
   const currentEntry = frame?.value?.entry
   const near = new Set([previous, currentEntry, frames[i + 1]?.value?.entry])
   const ms = frame?.transitionMs ?? 0
-  const entrance = ms > 0 ? ENTRANCES[frame?.value?.transition ?? 'cut'] : undefined
+  const kind = frame?.value?.transition ?? 'cut'
+  // A picture can't come in over itself.
+  const entrance = ms > 0 && kind !== 'cut' && currentEntry !== previous ? ENTRANCES[kind] : undefined
   return [...imageUrls.value].map(([entry, url]) => {
     const current = entry === currentEntry
-    // In a covering transition the new picture animates in on top, and the old one stays until it's covered.
+    // The new picture animates in on top, and the old one stays until it's covered.
     const role = !entrance ? null : current ? 'enter' : entry === previous ? 'covered' : null
     const style = {
       backgroundImage: near.has(entry) ? `url(${url})` : undefined,
       opacity: current ? 1 : 0,
-      transition: role ? 'none' : cssTransition(frame, 'opacity'),
       // Both pictures follow the same animation clock, also when seeking into the transition.
       ...(role && {
         animationDuration: `${ms}ms`,
-        animationDelay: `${-elapsedMs.value}ms`,
+        animationDelay: `${-(frame?.lateMs ?? 0)}ms`,
         animationFillMode: 'both',
+        animationPlayState: props.playing ? 'running' : 'paused',
       }),
       ...(role === 'enter' && {
         zIndex: 1,
@@ -122,7 +118,7 @@ const layers = computed(() => {
 const pictureStyle = computed(() => {
   const scale = Math.max(0.2, 1 - 0.08 * (depth.value?.value ?? 0))
   // Offset and depth share one transform; animate it the way the most recent change asks.
-  const move = latestFrame<number>(offsetX.value, offsetY.value, depth.value)
+  const move = latestFrame(offsetX.value, offsetY.value, depth.value)
   return {
     transform: `${canvasTranslate(offsetX.value?.value, offsetY.value?.value)} scale(${scale})`,
     transition: `${cssTransition(move, 'transform')}, ${cssTransition(tint.value, 'opacity')}`,

@@ -13,6 +13,12 @@ export interface Keyframe<T> {
   easing: string
 }
 
+/** A keyframe in effect now. */
+export interface CurrentKeyframe<T> extends Keyframe<T> {
+  /** How long after its start it came into effect: next to nothing while playing, more after a seek. */
+  lateMs: number
+}
+
 /** Width and height of the KaraFun canvas that offsets are expressed in. */
 const KARAFUN_CANVAS = { width: 800, height: 600 } as const
 
@@ -22,7 +28,7 @@ export const still = <T>(value: T): Keyframe<T>[] => [
 ]
 
 /** Of several keyframes (one per track), the one that started last: it decides how to animate. */
-export function latestFrame<T>(...frames: (Keyframe<T> | undefined)[]): Keyframe<T> | undefined {
+export function latestFrame<F extends Keyframe<unknown>>(...frames: (F | undefined)[]): F | undefined {
   return frames.reduce((a, b) => ((b?.startMs ?? -1) > (a?.startMs ?? -1) ? b : a), undefined)
 }
 
@@ -31,9 +37,17 @@ export function canvasTranslate(x = 0, y = 0): string {
   return `translate(${(x / KARAFUN_CANVAS.width) * 100}cqw, ${(y / KARAFUN_CANVAS.height) * 100}cqh)`
 }
 
+/**
+ * CSS duration and delay for a keyframe's transition. The delay is negative
+ * after a seek, so the change is as far along as if the song had played there.
+ */
+export function transitionTime(frame: CurrentKeyframe<unknown> | undefined): string {
+  return `${frame?.transitionMs ?? 0}ms ${-(frame?.lateMs ?? 0) || 0}ms`
+}
+
 /** CSS transition for `property` as a keyframe asks. */
-export function cssTransition(frame: Keyframe<unknown> | undefined, property: string): string {
-  return `${property} ${frame?.transitionMs ?? 0}ms ${frame?.easing ?? 'linear'}`
+export function cssTransition(frame: CurrentKeyframe<unknown> | undefined, property: string): string {
+  return `${property} ${transitionTime(frame)} ${frame?.easing ?? 'linear'}`
 }
 
 const EASINGS: [RegExp, string][] = [
@@ -65,11 +79,12 @@ export function valueAt<T>(frames: readonly Keyframe<T>[], timeMs: number): Keyf
   return found
 }
 
-type Step<T> = { value: T; transitionCs?: number; easing?: string }
+type Step<T> = { value: T; transitionS?: number; easing?: string }
 
 /**
  * Build a keyframe track: the initial value at time 0, then one keyframe per
- * animation action that `pick` understands.
+ * animation action that `pick` understands. KaraFun gives the start of an
+ * animation in hundredths of a second, but its length in seconds.
  */
 export function buildTrack<T>(
   initial: T,
@@ -85,7 +100,7 @@ export function buildTrack<T>(
       frames.push({
         startMs: Math.max(0, (anim.timeCs + globalShiftCs) * 10),
         value: step.value,
-        transitionMs: Math.max(0, (step.transitionCs ?? 0) * 10),
+        transitionMs: Math.max(0, (step.transitionS ?? 0) * 1000),
         easing: step.easing ?? 'linear',
       })
     }
@@ -93,26 +108,26 @@ export function buildTrack<T>(
   return frames.sort((a, b) => a.startMs - b.startMs)
 }
 
-/** `ChgColX:TargetColor=#RRGGBBAA,FadeTime=cs` → a step with the color mapped by `map`. */
+/** `ChgColX:TargetColor=#RRGGBBAA,FadeTime=seconds` → a step with the color mapped by `map`. */
 export function fadeStep<T>(
   action: AnimAction,
   type: string,
   map: (hex: string | undefined) => T,
 ): Step<T> | undefined {
   if (action.type !== type) return undefined
-  return { value: map(action.params.TargetColor), transitionCs: float(action.params.FadeTime) }
+  return { value: map(action.params.TargetColor), transitionS: float(action.params.FadeTime) }
 }
 
-/** `ChgColX:TargetColor=#RRGGBBAA,FadeTime=cs` → a CSS color step. */
+/** `ChgColX:TargetColor=#RRGGBBAA,FadeTime=seconds` → a CSS color step. */
 export const colorStep = (action: AnimAction, type: string, fallback: string) =>
   fadeStep(action, type, (hex) => kfnColor(hex, fallback))
 
-/** `ChgFloatX:TargetFloat=n,TransTime=cs,TransType=...` → a number step. */
+/** `ChgFloatX:TargetFloat=n,TransTime=seconds,TransType=...` → a number step. */
 export function floatStep(action: AnimAction, type: string): Step<number> | undefined {
   if (action.type !== type) return undefined
   return {
     value: float(action.params.TargetFloat),
-    transitionCs: float(action.params.TransTime),
+    transitionS: float(action.params.TransTime),
     easing: easingFor(action.params.TransType),
   }
 }

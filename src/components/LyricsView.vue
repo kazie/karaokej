@@ -42,7 +42,14 @@ function lineWidthsInEm(timeline: Timeline, family: string): number[] {
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useKeyframe, type Clock } from '../composables/useKeyframe'
-import { canvasTranslate, cssTransition, latestFrame, lineMotion, NO_SEL_TEXT_EFFECT } from '../kfn/effects'
+import {
+  canvasTranslate,
+  cssTransition,
+  latestFrame,
+  lineMotion,
+  NO_SEL_TEXT_EFFECT,
+  transitionTime,
+} from '../kfn/effects'
 import { ballAt, wipeFront } from '../kfn/wipe'
 import type { LyricsTrack } from '../kfn/song'
 import { cssRgb, parseColor, type KfnRgba } from '../kfn/parseSongIni'
@@ -212,7 +219,7 @@ const rootStyle = computed(() => {
     '--unsung-frame': unsung.frame,
     '--unsung-opacity': unsung.opacity,
     '--outline': `${style.value.frameWidth * OUTLINE_EM_PER_LEVEL * OUTLINE_SCALE[props.outline]}em`,
-    '--color-fade': `${latestFrame(...colors)?.transitionMs ?? 0}ms`,
+    '--color-fade': transitionTime(latestFrame(...colors)),
     '--sel-intensity': selEffect.value.intensity,
     '--align': style.value.alignment,
     '--aspect': style.value.aspectRatio,

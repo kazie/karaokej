@@ -149,7 +149,7 @@ function backdrop(kfn: KfnFile, e: Effect | undefined, shift: number, warnings: 
         const transition = transitionKind(a.params.Effect)
         return {
           value: { entry, transition },
-          transitionCs: transition === 'cut' ? 0 : float(a.params.TransitionTime),
+          transitionS: transition === 'cut' ? 0 : float(a.params.TransitionTime),
           easing: easingFor(a.params.TransType),
         }
       },
