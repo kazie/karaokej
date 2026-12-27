@@ -1,3 +1,13 @@
 allowBuilds:
   esbuild: true
   msw: true
+# Mostly packages behind Histoire, which even in its newest version asks for ones with known security holes.
+# Each line only applies while something asks for an old version. When Histoire is updated, try without them:
+# a line can go when `pnpm audit` stays clean without it.
+overrides:
+  '@hono/node-server@<2.1.3': ^2.1.3
+  '@modelcontextprotocol/server@<2.3.0': ^2.3.0
+  'cross-spawn@<7.1.1': ^7.1.1
+  'esbuild@<0.28.1': ^0.28.1
+  'tar@<8.0.2': ^8.0.2
+  'zod@<4.6.6': ^4.6.6
