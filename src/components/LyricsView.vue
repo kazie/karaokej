@@ -48,11 +48,13 @@ import type { LyricsTrack } from '../kfn/song'
 import { cssRgb, parseColor, type KfnRgba } from '../kfn/parseSongIni'
 import {
   focusLineIndex,
+  linesOnPage,
   lineWindows,
-  pageOf,
+  placeOnPage,
   scrollPath,
   scrollPosition,
   shownAt,
+  stillPages,
   syllableProgress,
   type TimedLine,
 } from '../kfn/timeline'
@@ -125,33 +127,37 @@ const trajectory = useKeyframe(() => props.track.effects.trajectory, props.clock
 /** How lines move; songs may switch it mid-song. */
 const lineMove = computed(() => lineMotion(trajectory.value?.value, props.motion))
 
-/**
- * The lines on screen (indices `from` to `to`). Scrolling lyrics show lines
- * around the focus line; `Still` lyrics show its page, which only changes when
- * the focus moves past it. `fadeOut` lines before the range stay rendered, so
- * lines leaving the screen can fade out (a whole page for still lyrics).
- */
-const range = computed(() => {
-  if (lineMove.value === 'still') {
-    const { start, end } = pageOf(props.track.timeline, focusIndex.value, layout.value.page)
-    return { from: start, to: end, fadeOut: layout.value.page }
-  }
+/** The pages of `Still` lyrics. */
+const pages = computed(() => stillPages(props.track.timeline, layout.value.page))
+const focusSung = computed(() => !!focusLine.value && lineState(focusLine.value) !== 'future')
+
+/** Indices of the lines on screen: a page of `Still` lyrics, or the lines around the focus line. */
+const onScreen = computed(() => {
+  if (lineMove.value === 'still') return linesOnPage(pages.value, focusIndex.value, focusSung.value)
   const { before, after } = layout.value
-  const focus = focusIndex.value
-  return { from: focus - before, to: focus + after, fadeOut: 1 }
+  return Array.from({ length: before + 1 + after }, (_, n) => focusIndex.value - before + n)
 })
 
 const path = computed(() => scrollPath(props.track.timeline))
 /** The line position the scroller centres on the anchor. */
 const centre = computed(() => {
-  if (lineMove.value === 'still') return (range.value.from + range.value.to) / 2
+  if (lineMove.value === 'still') return 0
   return props.scrolling === 'smooth' ? scrollPosition(path.value, props.clock()) : focusIndex.value
 })
 
-/** Only lines in or next to the range are rendered (invisible ones let lines fade in and out). */
+/** Where `line` sits: scrolling lines in their order, `Still` ones on their page. */
+function place(line: TimedLine): number {
+  const page = lineMove.value === 'still' && pages.value.find((p) => line.index <= p.end)
+  return page ? placeOnPage(page, line.index) : line.index
+}
+
+/** The lines to render: those on screen, plus invisible ones next to them that can fade in or out. */
 const windowLines = computed(() => {
-  const { from, to, fadeOut } = range.value
-  return lines.value.slice(Math.max(0, from - fadeOut), to + 2)
+  const first = onScreen.value[0]
+  const last = onScreen.value.at(-1)
+  if (first === undefined || last === undefined) return []
+  const extra = lineMove.value === 'still' ? layout.value.page : 1
+  return lines.value.slice(Math.max(0, first - extra), last + extra + 1)
 })
 
 /** Outline thickness per KaraFun `FrameN` level. */
@@ -300,7 +306,7 @@ const selSyllable = computed(() => {
 })
 
 function visible(line: TimedLine): boolean {
-  return line.index >= range.value.from && line.index <= range.value.to && shown(line)
+  return onScreen.value.includes(line.index) && shown(line)
 }
 
 function lineState(line: TimedLine): 'past' | 'current' | 'future' {
@@ -352,7 +358,7 @@ function sungUntil(line: TimedLine): string {
         :data-index="line.index"
         :class="[lineState(line), { hidden: !visible(line) }]"
         :style="{
-          '--index': line.index,
+          '--place': place(line),
           '--sung-until': sungUntil(line),
           '--fit': `${MAX_LINE_WIDTH_CQW / Math.max((lineWidthsEm[line.index] ?? 1) * style.aspectRatio, 0.01)}cqw`,
         }"
@@ -445,7 +451,7 @@ function sungUntil(line: TimedLine): string {
 .line {
   position: absolute;
   inset-inline: 0;
-  top: calc(var(--index) * var(--line-height) * var(--dir));
+  top: calc(var(--place) * var(--line-height) * var(--dir));
   margin: 0;
   height: var(--line-height);
   /* Shrink lines that would be wider than the stage allows. */

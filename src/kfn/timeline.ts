@@ -258,24 +258,55 @@ export function scrollPosition(path: readonly ScrollPoint[], timeMs: number): nu
   return from.position + ((to.position - from.position) * (timeMs - from.atMs)) / (to.atMs - from.atMs)
 }
 
-/** A run of lines shown together by `Still` lyrics: indices `start` to `end` inclusive. */
+/** Lines shown together by `Still` lyrics: indices `start` to `end` inclusive. */
 export interface Page {
   start: number
   end: number
+  /** Where the first line sits, in lines from the centre. */
+  top: number
+}
+
+/** Where line `index` of `page` sits, in lines from the centre. */
+export const placeOnPage = (page: Page, index: number): number => page.top + index - page.start
+
+/** Whether line `index` of `page` would cover the last line of the page `before` it. */
+const covers = (page: Page, index: number, before: Page): boolean =>
+  Math.abs(placeOnPage(page, index) - placeOnPage(before, before.end)) < 1
+
+/**
+ * The pages of `Still` lyrics: the paragraphs (the lines between blank lines),
+ * cut into pieces of at most `maxLines` so long verses still fit. Pages are
+ * centred, but one whose first line would cover the last line before it goes
+ * just below that line instead, so {@link linesOnPage} can show both. Compute
+ * once per track.
+ */
+export function stillPages(timeline: Timeline, maxLines: number): Page[] {
+  const pages: Page[] = []
+  for (const { index, syllables } of timeline.lines) {
+    if (!syllables.length) continue
+    const page = pages.at(-1)
+    if (page?.end === index - 1 && index - page.start < maxLines) page.end = index
+    else pages.push({ start: index, end: index, top: 0 })
+  }
+  pages.forEach((page, i) => {
+    page.top = (page.start - page.end) / 2
+    const before = pages[i - 1]
+    if (before && covers(page, page.start, before)) page.top = placeOnPage(before, before.end) + 1
+  })
+  return pages
 }
 
 /**
- * The page holding line `index`: its paragraph (the lines between blank
- * lines), cut into pieces of at most `maxLines` so long verses still fit.
+ * The lines `Still` lyrics show: the page with the line in focus. While its
+ * last line is being sung, the next page already takes the place of the lines
+ * that are done, so there is time to read it; lines without room wait.
  */
-export function pageOf(timeline: Timeline, index: number, maxLines: number): Page {
-  const { lines } = timeline
-  const blank = (i: number) => !lines[i]?.syllables.length
-  let first = index
-  while (first > 0 && !blank(first - 1)) first--
-  let last = index
-  while (last < lines.length - 1 && !blank(last + 1)) last++
-  const size = Math.max(1, maxLines)
-  const start = first + Math.floor((index - first) / size) * size
-  return { start, end: Math.min(last, start + size - 1) }
+export function linesOnPage(pages: readonly Page[], focusIndex: number, focusSung: boolean): number[] {
+  const i = pages.findIndex((p) => focusIndex <= p.end)
+  const page = pages[i]
+  if (!page) return []
+  const lines = (p: Page) => Array.from({ length: p.end - p.start + 1 }, (_, n) => p.start + n)
+  const next = pages[i + 1]
+  if (!next || !focusSung || focusIndex !== page.end) return lines(page)
+  return [page.end, ...lines(next).filter((index) => !covers(next, index, page))]
 }
