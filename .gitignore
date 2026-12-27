@@ -3,6 +3,7 @@ dist/
 .histoire/
 *.log
 coverage/
+test-results/
 
 # Never commit karaoke files
 *.kfn

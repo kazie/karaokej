@@ -15,6 +15,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "e2e": "playwright test",
     "story:dev": "histoire dev",
     "story:build": "histoire build",
     "playwright:sync": "v=$(nix eval --raw --inputs-from . nixpkgs#playwright-driver.version) && pnpm add -DE @playwright/test@$v",

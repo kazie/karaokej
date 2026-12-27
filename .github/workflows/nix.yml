@@ -1,6 +1,6 @@
 name: Nix
 
-# Builds the dev shell, so a flake.lock bump that breaks it fails here.
+# Builds the dev shell, so a flake.lock bump that breaks it fails here, and runs the e2e tests in its browser.
 # It runs on every PR because devshell is a required check in the ruleset, and a required check that a path
 # filter skips would block the PR forever.
 on:
@@ -29,3 +29,14 @@ jobs:
           fi
       - name: Build dev shell
         run: nix develop --command pnpm --version
+      - name: Build the app
+        run: nix develop --command sh -c 'pnpm install --frozen-lockfile && pnpm build'
+      - name: Run the e2e tests
+        run: nix develop --command pnpm e2e
+      # Open it with `pnpm playwright show-trace <file>`: it has every step, with screenshots.
+      - name: Keep the trace of a failed e2e test
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-traces
+          path: test-results/

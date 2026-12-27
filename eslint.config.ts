@@ -5,7 +5,9 @@ import tseslint from 'typescript-eslint'
 import prettier from 'eslint-config-prettier'
 
 export default tseslint.config(
-  { ignores: ['dist/', 'dist-server/', '.histoire/', 'coverage/', 'node_modules/', 'data/'] },
+  {
+    ignores: ['dist/', 'dist-server/', '.histoire/', 'coverage/', 'test-results/', 'node_modules/', 'data/'],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...pluginVue.configs['flat/recommended'],
