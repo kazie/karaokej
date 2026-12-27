@@ -77,6 +77,7 @@ Notes:
 pnpm dev            # Vite (5173) + API server with reload (3000)
 pnpm story:dev      # Histoire component stories
 pnpm test           # Vitest: parser, timeline, reducer, indexer, REST and WebSocket
+pnpm e2e            # Playwright: a phone queues a song and the screen plays it (run `pnpm build` first, in the Nix dev shell)
 pnpm lint && pnpm format:check && pnpm typecheck
 ```
 
