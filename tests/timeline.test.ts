@@ -8,6 +8,8 @@ import {
   MAX_TRAILING_SYLLABLE_MS,
   activeTracks,
   pageOf,
+  scrollPath,
+  scrollPosition,
   trackWindows,
   shownAt,
   splitSyllables,
@@ -211,6 +213,39 @@ describe('trackWindows / activeTracks', () => {
 
   it('uses a short lead when lyrics show all the time', () => {
     expect(trackWindows(b, 0)[0]!.showFrom).toBe(7000)
+  })
+})
+
+describe('scrollPath / scrollPosition', () => {
+  const at = (texts: string[], syncs: number[]) => {
+    const path = scrollPath(buildTimeline(lyrics(texts, syncs)))
+    return (ms: number) => scrollPosition(path, ms)
+  }
+
+  it('glides half a line past each line while it is sung, and slowly through a pause', () => {
+    const position = at(['a', 'b', '', 'c'], [100, 300, 1100])
+    expect(position(0)).toBe(-0.5) // waits for the first line
+    expect([1000, 2000, 3000].map(position)).toEqual([-0.5, 0, 0.5])
+    expect([7000, 11_000].map(position)).toEqual([1.25, 2]) // 8 s from "b" to "c"
+    expect(position(99_000)).toBe(3.5) // rests after the last line
+  })
+
+  it('shares the way past blank lines, so the line being sung stays near the centre', () => {
+    const position = at(['a', '', '', '', 'b'], [100, 300])
+    expect(position(3000)).toBe(2) // "a" is two lines past the centre, and "b" two lines before it
+  })
+
+  it('never jumps or turns back, even when sync marks are out of order', () => {
+    const position = at(['a', 'b', 'c', 'd'], [100, 400, 300, 600])
+    for (let ms = 0; ms < 9000; ms += 10) {
+      const step = position(ms + 10) - position(ms)
+      expect(step).toBeGreaterThanOrEqual(0)
+      expect(step).toBeLessThan(0.05)
+    }
+  })
+
+  it('stays put without any lyrics', () => {
+    expect(at([], [])(1000)).toBe(0)
   })
 })
 

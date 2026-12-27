@@ -49,3 +49,24 @@ test('a phone changes how the background picture fits the screen', async ({ brow
 
   expect(errors).toEqual([])
 })
+
+test('lyrics glide, or move line by line when a phone asks for it', async ({ browser }) => {
+  const { screen, phone, errors } = await startParty(browser)
+  /** Whether the lyrics keep moving for most of a second; line by line, they stand still in between. */
+  const gliding = () =>
+    screen.locator('.scroller').evaluate(async (el) => {
+      const tops = new Set<number>()
+      for (let i = 0; i < 8; i++) {
+        tops.add(el.getBoundingClientRect().top)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      return tops.size === 8
+    })
+
+  await expect.poll(gliding).toBe(true)
+  await phone.getByRole('button', { name: 'Settings' }).click()
+  await phone.getByLabel('Scrolling').selectOption('Line by line')
+  await expect.poll(gliding).toBe(false)
+
+  expect(errors).toEqual([])
+})

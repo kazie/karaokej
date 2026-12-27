@@ -6,7 +6,9 @@ import {
   MAX_LEAD_IN_MS,
   type BackgroundFit,
   type HighlightMode,
+  type MotionMode,
   type OutlineWidth,
+  type ScrollingMode,
   type SessionSettings,
 } from '../shared/protocol'
 
@@ -23,6 +25,8 @@ const OUTLINE_LABELS: Record<OutlineWidth, string> = {
   thick: 'Thick',
   extra: 'Extra thick',
 }
+const SCROLLING_LABELS: Record<ScrollingMode, string> = { smooth: 'Smooth', lines: 'Line by line' }
+const MOTION_LABELS: Record<MotionMode, string> = { song: 'Follow the song', up: 'Always scroll up' }
 const FIT_LABELS: Record<BackgroundFit, string> = { whole: 'Whole picture', fill: 'Fill screen' }
 /** Bumped to draw the controls afresh when a change was not sent, so they show the settings as they are. */
 const redraw = ref(0)
@@ -43,6 +47,8 @@ const autoSkipInterludes = setting('autoSkipInterludes')
 const leadInMs = setting('leadInMs')
 const highlight = setting('highlight')
 const outline = setting('outline')
+const scrolling = setting('scrolling')
+const motion = setting('motion')
 const backgroundFit = setting('backgroundFit')
 const breakMs = setting('breakMs')
 const breakAfterSkip = setting('breakAfterSkip')
@@ -81,6 +87,18 @@ const showQr = setting('showQr')
       Text outline
       <select v-model="outline" class="input-compact">
         <option v-for="(label, width) in OUTLINE_LABELS" :key="width" :value="width">{{ label }}</option>
+      </select>
+    </label>
+    <label>
+      Scrolling
+      <select v-model="scrolling" class="input-compact">
+        <option v-for="(label, mode) in SCROLLING_LABELS" :key="mode" :value="mode">{{ label }}</option>
+      </select>
+    </label>
+    <label>
+      Song's own motion
+      <select v-model="motion" class="input-compact">
+        <option v-for="(label, mode) in MOTION_LABELS" :key="mode" :value="mode">{{ label }}</option>
       </select>
     </label>
     <label>

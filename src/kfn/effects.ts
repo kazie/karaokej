@@ -1,4 +1,5 @@
 import { float, kfnColor, parseKfnHex, type AnimAction, type Animation } from './parseSongIni'
+import type { MotionMode } from '../shared/protocol'
 
 /**
  * A value that holds from `startMs` until the next keyframe. Renderers set the
@@ -176,8 +177,12 @@ export function transitionKind(effect: string | undefined): TransitionKind {
 /** How lyric lines move: scroll up (the usual), scroll down, or stand still a page at a time. */
 export type LineMotion = 'up' | 'down' | 'still'
 
-/** KaraFun `Trajectory` name → line motion; unsupported ones (e.g. `CrazyCircles`) scroll up. */
-export function lineMotion(trajectory: string | undefined): LineMotion {
+/**
+ * KaraFun `Trajectory` name → line motion; unsupported ones (e.g. `CrazyCircles`) scroll up, and so do
+ * all of them when the room's setting overrides the song.
+ */
+export function lineMotion(trajectory: string | undefined, mode: MotionMode): LineMotion {
+  if (mode === 'up') return 'up'
   if (/^PlainTopToBottom$/i.test(trajectory ?? '')) return 'down'
   if (/^Still$/i.test(trajectory ?? '')) return 'still'
   return 'up'

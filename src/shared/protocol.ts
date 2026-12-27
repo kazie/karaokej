@@ -45,6 +45,14 @@ export const HIGHLIGHT_MODES: readonly HighlightMode[] = ['wipe', 'instant']
 export type OutlineWidth = 'thin' | 'normal' | 'thick' | 'extra'
 export const OUTLINE_WIDTHS: readonly OutlineWidth[] = ['thin', 'normal', 'thick', 'extra']
 
+/** How lyrics scroll: gliding all the time, or a whole line at a time. */
+export type ScrollingMode = 'smooth' | 'lines'
+export const SCROLLING_MODES: readonly ScrollingMode[] = ['smooth', 'lines']
+
+/** Who decides which way lyrics move: the song (up, down, or still a page at a time), or always up. */
+export type MotionMode = 'song' | 'up'
+export const MOTION_MODES: readonly MotionMode[] = ['song', 'up']
+
 /** How background pictures fit the screen: all of the picture, over a blurred copy, or cropped to fill it. */
 export type BackgroundFit = 'whole' | 'fill'
 export const BACKGROUND_FITS: readonly BackgroundFit[] = ['whole', 'fill']
@@ -56,6 +64,8 @@ export interface SessionSettings {
   leadInMs: number
   highlight: HighlightMode
   outline: OutlineWidth
+  scrolling: ScrollingMode
+  motion: MotionMode
   backgroundFit: BackgroundFit
   /** Pause between two songs, so the next singer can get ready; 0 for none, at most {@link MAX_BREAK_MS}. */
   breakMs: number

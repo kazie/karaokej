@@ -50,11 +50,13 @@ import {
   focusLineIndex,
   lineWindows,
   pageOf,
+  scrollPath,
+  scrollPosition,
   shownAt,
   syllableProgress,
   type TimedLine,
 } from '../kfn/timeline'
-import type { HighlightMode, OutlineWidth } from '../shared/protocol'
+import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode } from '../shared/protocol'
 
 /**
  * Scrolling lyrics for one track. Sizes use container query units, so the
@@ -80,8 +82,21 @@ const props = withDefaults(
     highlight?: HighlightMode
     /** Outline thickness, relative to the song's own `FrameType`. */
     outline?: OutlineWidth
+    /** Glide all the time, or move a whole line at a time. */
+    scrolling?: ScrollingMode
+    /** Whether the song decides which way lyrics move, or they always scroll up. */
+    motion?: MotionMode
   }>(),
-  { fontScale: 0.3, compact: false, ball: false, leadInMs: 0, highlight: 'wipe', outline: 'normal' },
+  {
+    fontScale: 0.3,
+    compact: false,
+    ball: false,
+    leadInMs: 0,
+    highlight: 'wipe',
+    outline: 'normal',
+    scrolling: 'smooth',
+    motion: 'song',
+  },
 )
 
 /** Lines shown before and after the one in focus, where the focus line sits (% of height), and lines per `Still` page. */
@@ -108,23 +123,29 @@ const shown = (line: TimedLine) => shownAt(windows.value[line.index]!, props.clo
 
 const trajectory = useKeyframe(() => props.track.effects.trajectory, props.clock)
 /** How lines move; songs may switch it mid-song. */
-const motion = computed(() => lineMotion(trajectory.value?.value))
+const lineMove = computed(() => lineMotion(trajectory.value?.value, props.motion))
 
 /**
- * The lines on screen (indices `from` to `to`) and the line position the
- * scroller centres on the anchor. Scrolling lyrics show lines around the
- * focus line; `Still` lyrics show its page, which only changes when the
- * focus moves past it. `fadeOut` lines before the range stay rendered, so
+ * The lines on screen (indices `from` to `to`). Scrolling lyrics show lines
+ * around the focus line; `Still` lyrics show its page, which only changes when
+ * the focus moves past it. `fadeOut` lines before the range stay rendered, so
  * lines leaving the screen can fade out (a whole page for still lyrics).
  */
 const range = computed(() => {
-  if (motion.value === 'still') {
+  if (lineMove.value === 'still') {
     const { start, end } = pageOf(props.track.timeline, focusIndex.value, layout.value.page)
-    return { from: start, to: end, centre: (start + end) / 2, fadeOut: layout.value.page }
+    return { from: start, to: end, fadeOut: layout.value.page }
   }
   const { before, after } = layout.value
   const focus = focusIndex.value
-  return { from: focus - before, to: focus + after, centre: focus, fadeOut: 1 }
+  return { from: focus - before, to: focus + after, fadeOut: 1 }
+})
+
+const path = computed(() => scrollPath(props.track.timeline))
+/** The line position the scroller centres on the anchor. */
+const centre = computed(() => {
+  if (lineMove.value === 'still') return (range.value.from + range.value.to) / 2
+  return props.scrolling === 'smooth' ? scrollPosition(path.value, props.clock()) : focusIndex.value
 })
 
 /** Only lines in or next to the range are rendered (invisible ones let lines fade in and out). */
@@ -320,10 +341,10 @@ function sungUntil(line: TimedLine): string {
   <div
     ref="root"
     class="lyrics"
-    :class="[`motion-${motion}`, { shadow: style.frameShadow, 'no-fade': !style.fade }]"
+    :class="[`motion-${lineMove}`, scrolling, { shadow: style.frameShadow, 'no-fade': !style.fade }]"
     :style="rootStyle"
   >
-    <div class="scroller" :style="{ '--focus': range.centre }">
+    <div class="scroller" :style="{ '--focus': centre }">
       <p
         v-for="line in windowLines"
         :key="line.index"
@@ -402,6 +423,12 @@ function sungUntil(line: TimedLine): string {
 
 .motion-down {
   --dir: -1;
+}
+
+/* The position itself moves every frame. On a layer of its own, text can sit between two pixels, so it glides evenly. */
+.smooth .scroller {
+  transition: none;
+  will-change: transform;
 }
 
 /* Still lyrics show a page at a time without moving: the page changes in place. */

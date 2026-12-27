@@ -7,7 +7,14 @@ import { entryBlob, unplayableMusic, type KaraokeSong } from '../kfn/song'
 import { useKeyframe, type Clock } from '../composables/useKeyframe'
 import { useObjectUrl } from '../composables/useObjectUrl'
 import { buildGaps, countdownStart, gapAt, type Gap } from '../kfn/timeline'
-import type { BackgroundFit, HighlightMode, OutlineWidth, PlaybackRequest } from '../shared/protocol'
+import type {
+  BackgroundFit,
+  HighlightMode,
+  MotionMode,
+  OutlineWidth,
+  PlaybackRequest,
+  ScrollingMode,
+} from '../shared/protocol'
 import { errorMessage, isAbortError } from '../shared/errors'
 
 const props = withDefaults(
@@ -26,6 +33,8 @@ const props = withDefaults(
     leadInMs?: number
     highlight?: HighlightMode
     outline?: OutlineWidth
+    scrolling?: ScrollingMode
+    motion?: MotionMode
     backgroundFit?: BackgroundFit
     /** Show the native audio controls (for stories and local testing). */
     controls?: boolean
@@ -39,6 +48,8 @@ const props = withDefaults(
     leadInMs: 0,
     highlight: 'wipe',
     outline: 'normal',
+    scrolling: 'smooth',
+    motion: 'song',
     backgroundFit: 'whole',
     controls: false,
   },
@@ -246,6 +257,8 @@ defineExpose({ play })
         :lead-in-ms="leadInMs"
         :highlight="highlight"
         :outline="outline"
+        :scrolling="scrolling"
+        :motion="motion"
       />
       <InterludeOverlay :gap="gap" :clock="clock" :color="sungColor" />
     </div>
