@@ -1,22 +1,6 @@
 import type { Keyframe, TransitionKind } from './effects'
 import type { BackdropPicture } from './song'
 
-/** How far along a change is (0 to 1, or past it for a moment) after a share of its time. */
-export type Curve = (time: number) => number
-
-const smooth: Curve = (t) => (1 - Math.cos(Math.PI * t)) / 2
-
-const CURVES: [RegExp, Curve][] = [
-  [/^linear$/i, (t) => t],
-  [/bounc|falling/i, (t) => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2],
-  [/^bend/i, (t) => 1 - (1 - t) ** 2],
-]
-
-/** The curve for a KaraFun `TransType`. */
-export function curveFor(transType: string | undefined): Curve {
-  return CURVES.find(([pattern]) => pattern.test(transType ?? ''))?.[1] ?? smooth
-}
-
 /** How one picture looks at a moment of a change. */
 export interface PictureStyle {
   opacity: number
@@ -36,6 +20,16 @@ const HIDDEN: PictureStyle = { opacity: 0 }
 const SHOWN: PictureStyle = { opacity: 1 }
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n))
+
+/**
+ * As in KaraFun, the old picture fades out while the new one fades in, so it
+ * gets a bit darker halfway, and a bounce past the end starts over, so the old
+ * picture is back for a moment.
+ */
+function crossfade(done: number): Pair {
+  const share = done > 1 ? done - 1 : done
+  return { old: { opacity: 1 - share }, new: { opacity: share } }
+}
 
 /** The new picture follows right behind the old one, in the direction (x, y). */
 const slide =
@@ -82,7 +76,7 @@ const zoomOut = (away: number) => 1 - away
 /** Both pictures when a change is `done` (0 to 1, or past it for a moment). */
 const CHANGES: Record<TransitionKind, (done: number) => Pair> = {
   cut: () => ({ old: HIDDEN, new: SHOWN }),
-  crossfade: (done) => ({ old: SHOWN, new: { opacity: clamp(done) } }),
+  crossfade,
   'slide-left': slide(-1, 0),
   'slide-right': slide(1, 0),
   'slide-up': slide(0, -1),

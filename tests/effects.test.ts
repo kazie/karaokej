@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   buildTrack,
   cssTransition,
-  easingFor,
   floatStep,
   imageColor,
   lineMotion,
@@ -28,17 +27,6 @@ describe('valueAt', () => {
     expect(valueAt(frames, 4999)?.value).toBe('b')
     expect(valueAt(frames, 1e9)?.value).toBe('c')
     expect(valueAt([], 0)).toBeUndefined()
-  })
-})
-
-describe('easingFor', () => {
-  it('maps KaraFun TransType names to CSS easings', () => {
-    expect(easingFor('Linear')).toBe('linear')
-    expect(easingFor('Smooth')).toBe('ease-in-out')
-    expect(easingFor('Bounce3')).toMatch(/cubic-bezier/)
-    expect(easingFor('FallingBouncing')).toMatch(/cubic-bezier/)
-    expect(easingFor('Bend5')).toBe('ease-out')
-    expect(easingFor(undefined)).toBe('ease-in-out')
   })
 })
 

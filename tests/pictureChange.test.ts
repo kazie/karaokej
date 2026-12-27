@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { buildKfn, songIniText } from '../src/kfn/buildKfn'
-import { changeTime, curveFor, pictureLayers } from '../src/kfn/pictureChange'
+import { changeTime, pictureLayers } from '../src/kfn/pictureChange'
 import { loadSong } from '../src/kfn/song'
 import { KfnEntryType, parseKfn } from '../src/kfn/parseKfn'
 
 /** Pictures a.jpg, then `to` with `effect` from 10 s to 14 s, then c.jpg at 20 s. */
-function pictures(effect: string, to = 'b.jpg') {
+function pictures(effect: string, to = 'b.jpg', curve = 'Linear') {
   const ini = songIniText({
     musicFile: 'm.mp3',
     backgroundImage: 'a.jpg',
     texts: ['x'],
     syncs: [1],
     backgroundAnims: [
-      `1000|ChgBgImg:LibImage=${to},Effect=${effect},TransitionTime=4,TransType=Linear`,
+      `1000|ChgBgImg:LibImage=${to},Effect=${effect},TransitionTime=4,TransType=${curve}`,
       '2000|ChgBgImg:LibImage=c.jpg,Effect=NoTransition,TransitionTime=0,TransType=Linear',
     ],
   })
@@ -28,8 +28,8 @@ function pictures(effect: string, to = 'b.jpg') {
 }
 
 /** The old and the new picture `seconds` into the change. */
-function during(effect: string, seconds: number, to?: string) {
-  const image = pictures(effect, to)
+function during(effect: string, seconds: number, to?: string, curve?: string) {
+  const image = pictures(effect, to, curve)
   const layers = pictureLayers(image, 1, changeTime(image, 1, 10_000 + seconds * 1000))
   return layers.slice(0, 2).map(({ entry, style }) => [entry.name, style.transform, style.opacity])
 }
@@ -82,11 +82,25 @@ describe('picture changes', () => {
     ])
   })
 
-  it('fades the new picture in over the old one', () => {
+  it('fades the old picture out as the new one fades in', () => {
     expect(during('AlphaBlending', 1)).toEqual([
-      ['a.jpg', undefined, 1],
+      ['a.jpg', undefined, 0.75],
       ['b.jpg', undefined, 0.25],
     ])
+  })
+
+  it('turns the new picture upside down when a zoom bounces past the end, as in KaraFun', () => {
+    // Bounce3 is at 118% after 86% of the time.
+    const [, bounced] = during('ZoomIn', 0.86 * 4, 'b.jpg', 'Bounce3')
+    expect(bounced![0]).toBe('b.jpg')
+    expect(bounced![1]).toMatch(/^scale\(-1\.4/)
+  })
+
+  it('shows the old picture again when a crossfade bounces past the end, as in KaraFun', () => {
+    // Bounce5 is at 110% after 90% of the time, which starts over at 10%.
+    const [old, bounced] = during('AlphaBlending', 0.9 * 4, 'b.jpg', 'Bounce5')
+    expect(old![2]).toBeCloseTo(0.9)
+    expect(bounced![2]).toBeCloseTo(0.1)
   })
 
   it('shows only the new picture when the change is over, with the next one ready', () => {
@@ -102,14 +116,5 @@ describe('picture changes', () => {
   it('shows the first picture from the start', () => {
     const image = pictures('ZoomIn')
     expect(pictureLayers(image, 0, changeTime(image, 0, 0))[0]!.style).toEqual({ opacity: 1 })
-  })
-})
-
-describe('curveFor', () => {
-  it('starts at 0 and ends at 1', () => {
-    for (const type of ['Linear', 'Smooth', 'Bend1', 'Bounce3', undefined]) {
-      expect(curveFor(type)(0)).toBeCloseTo(0)
-      expect(curveFor(type)(1)).toBeCloseTo(1)
-    }
   })
 })

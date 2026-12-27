@@ -1,3 +1,4 @@
+import { curveFor, type Curve } from './curves'
 import {
   buildTrack,
   colorStep,
@@ -22,7 +23,6 @@ import {
   type LyricsStyle,
   type SongIni,
 } from './parseSongIni'
-import { curveFor, type Curve } from './pictureChange'
 import { decodeTextByLine } from './text'
 import { buildTimeline, type Timeline } from './timeline'
 
