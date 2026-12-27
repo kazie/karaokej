@@ -62,8 +62,13 @@ describe('buildTimeline', () => {
   it('warns about sync count mismatches', () => {
     const missing = buildTimeline(lyrics(['a/b/c'], [100]))
     expect(missing.warnings[0]).toMatch(/3 syllables but only 1/)
-    expect(missing.lines[0]!.syllables[2]!.start).toBe(Infinity)
     expect(buildTimeline(lyrics(['a'], [1, 2])).warnings[0]).toMatch(/1 syllables but 2/)
+  })
+
+  it('leaves out text without sync marks', () => {
+    const cut = buildTimeline(lyrics(['a b', 'c/d e', 'f'], [100, 200, 300]))
+    expect(cut.lines.map((l) => l.syllables.map((s) => s.text))).toEqual([['a ', 'b'], ['c'], []])
+    expect(cut.lines[1]).toMatchObject({ start: 3000, end: 3000 + MAX_TRAILING_SYLLABLE_MS })
   })
 })
 
@@ -158,13 +163,18 @@ describe('lineWindows / shownAt', () => {
     for (const w of lineWindows(t, 0)) expect(shownAt(w, 1e9) && shownAt(w, -1e9)).toBe(true)
   })
 
-  it('puts blank and unsynced lines with the verse before them', () => {
-    const b = buildTimeline(lyrics(['', 'a', '', 'b', 'c'], [100, 2000]))
-    const [lead, a, blank, bLine, unsynced] = lineWindows(b, 3000)
+  it('puts blank lines with the verse before them', () => {
+    const b = buildTimeline(lyrics(['', 'a', '', 'b'], [100, 2000]))
+    const [lead, a, blank, bLine] = lineWindows(b, 3000)
     expect(lead).toBe(a)
     expect(blank).toBe(a)
-    expect(unsynced).toBe(bLine)
     expect(bLine).not.toBe(a)
+  })
+
+  it('hides a line that is only partly synced after its last synced syllable', () => {
+    const [line] = lineWindows(buildTimeline(lyrics(['a b c'], [1000, 1100])), 3000)
+    expect(shownAt(line!, 13_400)).toBe(true) // 11 s + the last syllable's 1.5 s + 1 s
+    expect(shownAt(line!, 13_600)).toBe(false)
   })
 })
 

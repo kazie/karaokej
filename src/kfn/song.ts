@@ -213,11 +213,13 @@ export function loadSong(kfn: KfnFile): KaraokeSong {
   // Oversized tracks take the size of the song's other lyrics.
   const normalSize =
     lyricEffects.map((e) => e.style.fontSize).find((size) => size <= MAX_FONT_SIZE) ?? DEFAULT_FONT_SIZE
-  const lyrics = lyricEffects.map((e): LyricsTrack => {
+  const lyrics = lyricEffects.flatMap((e): LyricsTrack[] => {
     const timeline = buildTimeline(e, shift)
     warnings.push(...timeline.warnings.map((w) => `${e.section}: ${w}`))
+    // A track that is never sung would only take screen space from the others.
+    if (!timeline.lines.some((l) => l.syllables.length)) return []
     const style = e.style.fontSize > MAX_FONT_SIZE ? { ...e.style, fontSize: normalSize } : e.style
-    return { style, timeline, effects: lyricsEffects(e, shift), caption: e.caption }
+    return [{ style, timeline, effects: lyricsEffects(e, shift), caption: e.caption }]
   })
 
   return {
