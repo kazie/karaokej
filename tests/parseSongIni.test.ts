@@ -5,6 +5,7 @@ import {
   cssRgb,
   frameType,
   parseFont,
+  parseTrajectory,
   parseColor,
   kfnColor,
   parseAnimation,
@@ -76,7 +77,7 @@ describe('parseSongIni', () => {
       fontFamily: 'Verdana',
       fontSize: 24,
       alignment: 'center',
-      trajectory: 'PlainBottomToTop',
+      trajectory: { name: 'PlainBottomToTop', speed: 1 },
       activeColor: 'rgb(31 106 182)',
     })
   })
@@ -99,14 +100,26 @@ describe('parseSongIni', () => {
     expect(frameType('Shadow')).toEqual({ width: DEFAULT_FRAME_WIDTH, shadow: true })
   })
 
-  it('reads the trajectory name and whether lines fade', () => {
+  it('reads the speed of a trajectory, within reason', () => {
+    const speeds = [
+      'PlainBottomToTop*0.707107*1.000000',
+      'Still*2.828427',
+      'Still',
+      'Still*x',
+      'Still*0',
+      'Still*99',
+    ]
+    expect(speeds.map((v) => parseTrajectory(v).speed)).toEqual([0.707107, 2.828427, 1, 1, 1, 4])
+  })
+
+  it('reads the trajectory and whether lines fade', () => {
     const s = parseSongIni(
       '[General]\nEffectCount=2\n[Eff1]\nID=1\nTrajectory=Still*1.000000*1.0\nIsFade=0\n[Eff2]\nID=1',
     )
     const [still, plain] = s.effects
     if (still?.kind !== 'lyrics' || plain?.kind !== 'lyrics') throw new Error('expected lyrics')
-    expect(still.style).toMatchObject({ trajectory: 'Still', fade: false })
-    expect(plain.style).toMatchObject({ trajectory: '', fade: true })
+    expect(still.style).toMatchObject({ trajectory: { name: 'Still' }, fade: false })
+    expect(plain.style).toMatchObject({ trajectory: { name: '', speed: 1 }, fade: true })
   })
 
   it('reads the shadow frame, width stretch and singer caption', () => {

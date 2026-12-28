@@ -3,10 +3,12 @@ import {
   cssRgb,
   float,
   kfnColor,
+  nameAndFactor,
   parseColor,
   type AnimAction,
   type Animation,
   type LyricsStyle,
+  type Trajectory,
 } from './parseSongIni'
 import type { MotionMode, TextWeight } from '../shared/protocol'
 
@@ -35,6 +37,19 @@ export const still = <T>(value: T): Keyframe<T>[] => [
 export function canvasTranslate(x = 0, y = 0): string {
   return `translate(${(x / KARAFUN_CANVAS.width) * 100}cqw, ${(y / KARAFUN_CANVAS.height) * 100}cqh)`
 }
+
+/** One step of a lyric offset, in units of the canvas. */
+const LYRIC_STEP_UNITS = 12
+
+/** One step of a lyric offset, in % of the screen's width and height. */
+export const LYRIC_STEP = {
+  x: (LYRIC_STEP_UNITS / KARAFUN_CANVAS.width) * 100,
+  y: (LYRIC_STEP_UNITS / KARAFUN_CANVAS.height) * 100,
+} as const
+
+/** CSS `transform` for lyrics with an offset. Unlike on the canvas, positive is up. */
+export const lyricsTranslate = (x: number, y: number) =>
+  canvasTranslate(x * LYRIC_STEP_UNITS, -y * LYRIC_STEP_UNITS)
 
 const mixNumber = (from: number, to: number, done: number) => from + (to - from) * done
 
@@ -197,12 +212,15 @@ export type LineMotion = 'up' | 'down' | 'still'
  * KaraFun `Trajectory` name → line motion; unsupported ones (e.g. `CrazyCircles`) scroll up, and so do
  * all of them when the room's setting overrides the song.
  */
-export function lineMotion(trajectory: string | undefined, mode: MotionMode): LineMotion {
+export function lineMotion(trajectory: Trajectory | undefined, mode: MotionMode): LineMotion {
   if (mode === 'up') return 'up'
-  if (/^PlainTopToBottom$/i.test(trajectory ?? '')) return 'down'
-  if (/^Still$/i.test(trajectory ?? '')) return 'still'
+  if (/^PlainTopToBottom$/i.test(trajectory?.name ?? '')) return 'down'
+  if (/^Still$/i.test(trajectory?.name ?? '')) return 'still'
   return 'up'
 }
+
+/** How fast a trajectory scrolls. Those we show as plain scrolling have a speed of their own kind, so they get the usual one. */
+export const scrollSpeed = ({ name, speed }: Trajectory): number => (/^Plain/i.test(name) ? speed : 1)
 
 export interface SelTextEffect {
   /** e.g. `LittleShake`, `JumpOneTime`; `NoEffect` for none. */
@@ -215,10 +233,9 @@ export const NO_SEL_TEXT_EFFECT: SelTextEffect = { name: 'NoEffect', intensity: 
 
 /** `LittleShake*8.000000*1.000000*...` → name and intensity; empty or `NoEffect` → {@link NO_SEL_TEXT_EFFECT}. */
 export function selTextEffect(raw: string | undefined): SelTextEffect {
-  const [rawName = '', factor] = (raw ?? '').split('*')
-  const name = rawName.trim()
+  const { name, factor } = nameAndFactor(raw, 3)
   if (!name || name === NO_SEL_TEXT_EFFECT.name) return NO_SEL_TEXT_EFFECT
-  return { name, intensity: Math.min(3, Math.max(0.25, float(factor, 1) || 1)) }
+  return { name, intensity: factor }
 }
 
 const PUSH_MS = 500

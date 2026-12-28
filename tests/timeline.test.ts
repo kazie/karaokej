@@ -8,14 +8,13 @@ import {
   MAX_TRAILING_SYLLABLE_MS,
   activeTracks,
   linesOnPage,
-  scrollPath,
-  scrollPosition,
   trackWindows,
   shownAt,
   splitSyllables,
   stillPages,
   sungFrom,
   syllableProgress,
+  type ShowWindow,
 } from '../src/kfn/timeline'
 
 const lyrics = (texts: string[], syncs: number[]) => ({ texts, syncs })
@@ -66,7 +65,7 @@ describe('buildTimeline', () => {
       [5000, 5000],
       [5000, 6500],
     ])
-    expect(lineWindows(late, 3000).every((w) => shownAt(w, 5500))).toBe(true)
+    expect(lineWindows([late], 3000)[0]!.every((w) => shownAt(w, 5500))).toBe(true)
   })
 
   it('does not let a trailing syllable overlap the next line', () => {
@@ -179,7 +178,7 @@ describe('lineWindows / shownAt', () => {
   const t = buildTimeline(lyrics(['a b', 'c', 'd'], [100, 150, 1200, 1400]))
 
   it('shows a verse from the lead-in before it until a second after it', () => {
-    expect(lineWindows(t, 3000)).toEqual([
+    expect(lineWindows([t], 3000)[0]).toEqual([
       { showFrom: -2000, hideAfter: 4000 },
       { showFrom: 9000, hideAfter: 16500 },
       { showFrom: 9000, hideAfter: 16500 },
@@ -187,13 +186,13 @@ describe('lineWindows / shownAt', () => {
   })
 
   it('keeps lines together across pauses too short to be worth hiding', () => {
-    const [first, second] = lineWindows(t, 8500)
+    const [first, second] = lineWindows([t], 8500)[0]!
     expect(second).toBe(first)
     expect(first).toEqual({ showFrom: -7500, hideAfter: 16500 })
   })
 
   it('hides lines outside their window', () => {
-    const windows = lineWindows(t, 3000)
+    const windows = lineWindows([t], 3000)[0]!
     expect(shownAt(windows[1]!, 8999)).toBe(false)
     expect(shownAt(windows[1]!, 9000)).toBe(true)
     expect(shownAt(windows[0]!, 3999)).toBe(true)
@@ -201,19 +200,20 @@ describe('lineWindows / shownAt', () => {
   })
 
   it('shows every line all the time without a lead-in', () => {
-    for (const w of lineWindows(t, 0)) expect(shownAt(w, 1e9) && shownAt(w, -1e9)).toBe(true)
+    for (const w of lineWindows([t], 0)[0]!) expect(shownAt(w, 1e9) && shownAt(w, -1e9)).toBe(true)
   })
 
-  it('puts blank lines with the verse before them', () => {
-    const b = buildTimeline(lyrics(['', 'a', '', 'b'], [100, 2000]))
-    const [lead, a, blank, bLine] = lineWindows(b, 3000)
-    expect(lead).toBe(a)
-    expect(blank).toBe(a)
-    expect(bLine).not.toBe(a)
+  it('shows a verse together, whoever sings it', () => {
+    const other = buildTimeline(lyrics(['x', '', 'y'], [400, 3000]))
+    const [[a, c], [x, , y]] = lineWindows([t, other], 3000) as [ShowWindow[], ShowWindow[]]
+    expect(x).toBe(a)
+    expect(a).toEqual({ showFrom: -2000, hideAfter: 6500 })
+    expect(c!.showFrom).toBe(9000)
+    expect(y!.showFrom).toBe(27_000)
   })
 
   it('hides a line that is only partly synced after its last synced syllable', () => {
-    const [line] = lineWindows(buildTimeline(lyrics(['a b c'], [1000, 1100])), 3000)
+    const [line] = lineWindows([buildTimeline(lyrics(['a b c'], [1000, 1100]))], 3000)[0]!
     expect(shownAt(line!, 13_400)).toBe(true) // 11 s + the last syllable's 1.5 s + 1 s
     expect(shownAt(line!, 13_600)).toBe(false)
   })
@@ -252,44 +252,6 @@ describe('trackWindows / activeTracks', () => {
 
   it('uses a short lead when lyrics show all the time', () => {
     expect(trackWindows(b, 0)[0]!.showFrom).toBe(7000)
-  })
-})
-
-describe('scrollPath / scrollPosition', () => {
-  const at = (texts: string[], syncs: number[]) => {
-    const path = scrollPath(buildTimeline(lyrics(texts, syncs)))
-    return (ms: number) => scrollPosition(path, ms)
-  }
-
-  it('glides half a line past each line while it is sung, and slowly through a pause', () => {
-    const position = at(['a', 'b', '', 'c'], [100, 300, 1100])
-    expect(position(0)).toBe(-0.5) // waits for the first line
-    expect([1000, 2000, 3000].map(position)).toEqual([-0.5, 0, 0.5])
-    expect([7000, 11_000].map(position)).toEqual([1.25, 2]) // 8 s from "b" to "c"
-    expect(position(99_000)).toBe(3.5) // rests after the last line
-  })
-
-  it('stays within a line of the line being sung, however many blank lines there are', () => {
-    const position = at(['a', '', '', '', 'b'], [100, 300])
-    expect(position(3000)).toBe(1) // "a" is one line past the centre, and "b" one line before it
-  })
-
-  it('keeps going when a line is marked far too late', () => {
-    const position = at(['a', 'b', 'c', 'd', 'e'], [100, 300, 90_000, 700, 900])
-    expect([1000, 3000, 7000, 9000].map(position)).toEqual([-0.5, 0.5, 1.5, 3.5])
-  })
-
-  it('never jumps or turns back, even when sync marks are out of order', () => {
-    const position = at(['a', 'b', 'c', 'd'], [100, 400, 300, 600])
-    for (let ms = 0; ms < 9000; ms += 10) {
-      const step = position(ms + 10) - position(ms)
-      expect(step).toBeGreaterThanOrEqual(0)
-      expect(step).toBeLessThan(0.05)
-    }
-  })
-
-  it('stays put without any lyrics', () => {
-    expect(at([], [])(1000)).toBe(0)
   })
 })
 

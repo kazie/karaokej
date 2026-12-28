@@ -3,13 +3,22 @@ import { computed } from 'vue'
 import LyricsView from './LyricsView.vue'
 import type { Clock } from '../composables/useValue'
 import type { LyricsTrack } from '../kfn/song'
+import { layOutTracks } from '../kfn/placement'
 import { activeTracks, trackWindows } from '../kfn/timeline'
-import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode, TextWeight } from '../shared/protocol'
+import type {
+  HighlightMode,
+  MotionMode,
+  OutlineWidth,
+  ScrollingMode,
+  SingersMode,
+  TextWeight,
+} from '../shared/protocol'
 
 /**
- * A song's lyric tracks, one band each. Duets keep a band per singer for the
- * whole song; with more tracks (some songs have one per character, up to 25)
- * only the tracks with lines on screen get a band.
+ * A song's lyric tracks, in one column for all singers or in a band each.
+ * Duets keep a band per singer for the whole song; with more tracks (some
+ * songs have one per character, up to 25) only the tracks with lines on
+ * screen get a band.
  */
 const props = withDefaults(
   defineProps<{
@@ -26,9 +35,10 @@ const props = withDefaults(
     textWeight?: TextWeight
     scrolling?: ScrollingMode
     motion?: MotionMode
+    singers?: SingersMode
   }>(),
   {
-    fontScale: undefined,
+    fontScale: 0.3,
     compact: false,
     ball: false,
     leadInMs: 0,
@@ -37,58 +47,83 @@ const props = withDefaults(
     textWeight: 'song',
     scrolling: 'smooth',
     motion: 'song',
+    singers: 'together',
   },
 )
 
 /** Songs with more tracks than this only show the active ones. */
 const MAX_FIXED_TRACKS = 2
 
-/**
- * Whether bands come and go. Their lyrics are then always compact, so a
- * singer's layout doesn't jump when another singer's band appears.
- */
-const dynamic = computed(() => props.tracks.length > MAX_FIXED_TRACKS)
-const windows = computed(() => props.tracks.map((t) => trackWindows(t.timeline, props.leadInMs)))
+const layout = computed(() =>
+  layOutTracks(props.tracks, {
+    singers: props.singers,
+    scrolling: props.scrolling,
+    motion: props.motion,
+    fontScale: props.fontScale,
+    leadInMs: props.leadInMs,
+  }),
+)
 
-/** The tracks with a band. The same array while the set is unchanged, so bands don't re-render every frame. */
-const shown = computed<number[]>((previous) => {
-  const next = dynamic.value
-    ? activeTracks(windows.value, props.clock(), props.leadInMs <= 0)
-    : props.tracks.map((_, i) => i)
+const everyone = computed(() => props.tracks.map((_, i) => i))
+
+/** Whether singers come and go: their bands, or their names over the shared column. */
+const dynamic = computed(() => props.tracks.length > MAX_FIXED_TRACKS)
+/** When each track is sung. */
+const turns = computed(() => props.tracks.map((t) => trackWindows(t.timeline, props.leadInMs)))
+
+/** The tracks being sung. The same array while the set is unchanged, so bands don't re-render every frame. */
+const active = computed<number[]>((previous) => {
+  const next = dynamic.value ? activeTracks(turns.value, props.clock(), props.leadInMs <= 0) : everyone.value
   return previous && previous.join() === next.join() ? previous : next
 })
-const bands = computed(() => shown.value.map((index) => ({ index, track: props.tracks[index]! })))
 
-const showCaptions = computed(() => props.tracks.length > 1)
+/** The parts of the screen: one with every track, or a band for each active one. */
+const areas = computed(() => {
+  if (!layout.value.apart) return [{ key: 'all', tracks: everyone.value, top: 0, height: 100 }]
+  const height = 100 / active.value.length
+  return active.value.map((i, slot) => ({ key: String(i), tracks: [i], top: slot * height, height }))
+})
+
+/** The names of the singers in `area`, in their colors. */
+const captions = (area: { tracks: number[] }) =>
+  props.tracks.length > 1
+    ? area.tracks.filter((i) => active.value.includes(i) && props.tracks[i]!.caption)
+    : []
 </script>
 
 <template>
   <TransitionGroup name="band">
     <div
-      v-for="({ index, track }, slot) in bands"
-      :key="index"
+      v-for="area in areas"
+      :key="area.key"
       class="band"
-      :style="{ top: `${(slot / bands.length) * 100}%`, height: `${100 / bands.length}%` }"
+      :style="{ top: `${area.top}%`, height: `${area.height}%` }"
     >
       <LyricsView
-        :track="track"
+        v-for="i in area.tracks"
+        :key="i"
+        :track="tracks[i]!"
         :clock="clock"
+        :layout="layout.tracks[i]!"
+        :apart="layout.apart"
         :font-scale="fontScale"
-        :compact="compact || dynamic || bands.length > 1"
+        :compact="compact || layout.apart"
         :ball="ball"
-        :lead-in-ms="leadInMs"
         :highlight="highlight"
         :outline="outline"
         :text-weight="textWeight"
         :scrolling="scrolling"
         :motion="motion"
       />
-      <span
-        v-if="showCaptions && track.caption"
-        class="caption"
-        :style="{ color: track.style.activeColor, '--frame': track.style.frameColor }"
-        >{{ track.caption }}</span
-      >
+      <div class="captions">
+        <span
+          v-for="i in captions(area)"
+          :key="i"
+          class="caption"
+          :style="{ color: tracks[i]!.style.activeColor, '--frame': tracks[i]!.style.frameColor }"
+          >{{ tracks[i]!.caption }}</span
+        >
+      </div>
     </div>
   </TransitionGroup>
 </template>
@@ -113,11 +148,19 @@ const showCaptions = computed(() => props.tracks.length > 1)
   position: absolute;
 }
 
-/* Who sings this band, sized from the stage like the lyrics. */
-.caption {
+/* Who sings here, sized from the stage like the lyrics. */
+.captions {
   position: absolute;
   top: 4%;
   left: 3%;
+  /* Five names below each other, and more next to them: they stay above the line being sung. */
+  display: grid;
+  grid-template-rows: repeat(5, auto);
+  grid-auto-flow: column;
+  column-gap: min(3cqh, 2cqw);
+}
+
+.caption {
   font-family: Arial, sans-serif;
   font-size: min(4cqh, 3cqw);
   font-weight: bold;

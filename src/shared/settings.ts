@@ -6,6 +6,7 @@ import {
   MOTION_MODES,
   OUTLINE_WIDTHS,
   SCROLLING_MODES,
+  SINGERS_MODES,
   TEXT_WEIGHTS,
   type SessionSettings,
 } from './protocol'
@@ -18,6 +19,7 @@ export const DEFAULT_SETTINGS: SessionSettings = {
   textWeight: 'song',
   scrolling: 'smooth',
   motion: 'song',
+  singers: 'together',
   backgroundFit: 'whole',
   breakMs: 0,
   breakAfterSkip: true,
@@ -43,6 +45,7 @@ const FIELDS: { [K in keyof SessionSettings]: (v: unknown) => SessionSettings[K]
   textWeight: oneOf(TEXT_WEIGHTS),
   scrolling: oneOf(SCROLLING_MODES),
   motion: oneOf(MOTION_MODES),
+  singers: oneOf(SINGERS_MODES),
   backgroundFit: oneOf(BACKGROUND_FITS),
   breakMs: msUpTo(MAX_BREAK_MS),
   breakAfterSkip: bool,

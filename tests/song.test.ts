@@ -46,7 +46,7 @@ describe('loadSong', () => {
     const [first, second] = song.lyrics.map((l) => l.timeline)
     expect(song.lyrics).toHaveLength(2)
     expect(buildGaps([first!, second!])[0]).toEqual({ startMs: 0, endMs: 6000 })
-    const shown = (t: typeof first, ms: number) => lineWindows(t!, 3000).map((w) => shownAt(w, ms))
+    const shown = (t: typeof first, ms: number) => lineWindows([t!], 3000)[0]!.map((w) => shownAt(w, ms))
     expect(shown(first, 2000)).toEqual([false, false, false]) // intro
     expect(shown(second, 8000)).toEqual([false, false, false]) // singer one's verse
     expect(shown(first, 18_000)).toEqual([false, false, false]) // singer two's verse
@@ -152,7 +152,7 @@ describe('timed effects', () => {
       ['rgb(255 179 71)', 1000],
     ])
     expect(effects.selText.map((f) => f.value.name)).toEqual(['NoEffect', 'LittleShake'])
-    expect(effects.trajectory.map((f) => f.value)).toEqual(['PlainBottomToTop'])
+    expect(effects.trajectory.map((f) => f.value.name)).toEqual(['PlainBottomToTop'])
   })
 
   it('switches the line motion with ChgTrajectory', () => {
@@ -163,7 +163,7 @@ describe('timed effects', () => {
       lyricsAnims: ['500|ChgTrajectory:Trajectory=Still*1.000000*1.000000,TransTime=0'],
     })
     const frames = songFromIni(ini).lyrics[0]!.effects.trajectory
-    expect(frames.map((f) => [f.startMs, f.value])).toEqual([
+    expect(frames.map((f) => [f.startMs, f.value.name])).toEqual([
       [0, 'PlainBottomToTop'],
       [5000, 'Still'],
     ])

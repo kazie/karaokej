@@ -61,6 +61,10 @@ export const MOTION_MODES: readonly MotionMode[] = ['song', 'up']
 export type BackgroundFit = 'whole' | 'fill'
 export const BACKGROUND_FITS: readonly BackgroundFit[] = ['whole', 'fill']
 
+/** Whether several singers share the screen, as in KaraFun, or get one part of it each. */
+export type SingersMode = 'together' | 'apart'
+export const SINGERS_MODES: readonly SingersMode[] = ['together', 'apart']
+
 export interface SessionSettings {
   /** Skip long intros and interludes automatically, to the countdown. */
   autoSkipInterludes: boolean
@@ -71,6 +75,7 @@ export interface SessionSettings {
   textWeight: TextWeight
   scrolling: ScrollingMode
   motion: MotionMode
+  singers: SingersMode
   backgroundFit: BackgroundFit
   /** Pause between two songs, so the next singer can get ready; 0 for none, at most {@link MAX_BREAK_MS}. */
   breakMs: number

@@ -10,6 +10,7 @@ import {
   transitionKind,
   NO_SEL_TEXT_EFFECT,
   pushAt,
+  scrollSpeed,
   selTextEffect,
   still,
   valueAt,
@@ -126,11 +127,18 @@ describe('imageColor / selTextEffect', () => {
 
 describe('lineMotion', () => {
   it('maps KaraFun trajectories to how lines move', () => {
-    expect(lineMotion('PlainBottomToTop', 'song')).toBe('up')
-    expect(lineMotion('PlainTopToBottom', 'song')).toBe('down')
-    expect(lineMotion('Still', 'song')).toBe('still')
-    expect(lineMotion('CrazyCircles', 'song')).toBe('up')
+    expect(lineMotion({ name: 'PlainBottomToTop', speed: 1 }, 'song')).toBe('up')
+    expect(lineMotion({ name: 'PlainTopToBottom', speed: 1 }, 'song')).toBe('down')
+    expect(lineMotion({ name: 'Still', speed: 1 }, 'song')).toBe('still')
+    expect(lineMotion({ name: 'CrazyCircles', speed: 1 }, 'song')).toBe('up')
     expect(lineMotion(undefined, 'song')).toBe('up')
+  })
+})
+
+describe('scrollSpeed', () => {
+  it('is the speed of trajectories that scroll; others say something else with it', () => {
+    expect(scrollSpeed({ name: 'PlainBottomToTop', speed: 0.7 })).toBe(0.7)
+    expect(scrollSpeed({ name: 'BackToFront1', speed: 2.8 })).toBe(1)
   })
 })
 

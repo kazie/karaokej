@@ -49,6 +49,7 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 - **Pause between songs:** off by default; set its length in seconds under ⚙ on a remote (up to an hour), and whether it also follows a skipped song. The screen shows who is next with a countdown. A remote can start the next song at once, or hold the pause until someone starts it.
 - **Joining during a song:** the big QR code shows when nothing plays. To keep a small one in the corner during songs as well, turn it on under ⚙ on a remote, in the screen's toolbar, or by pressing `Q` on the screen.
 - **Scrolling:** lyrics glide smoothly upwards. Under ⚙ on a remote, **Scrolling** makes them move line by line instead, and **Song's own motion** makes them always scroll up, also in songs that ask for something else.
+- **Several singers:** in duets and group songs, everyone's lyrics share the screen, where the song places them. To give each singer a part of the screen instead, set **Several singers** to **One part each** under ⚙ on a remote.
 - **Background picture:** shown whole, over a blurred copy that fills the rest of the screen. To crop it to fill the screen instead, choose **Fill screen** under ⚙ on a remote.
 - **Remote:** search by title, artist or album. Accents are ignored, so "pokemon" finds "Pokémon". Tap a song to queue it, and use the **Queue** tab to reorder. The bar at the bottom controls playback. Remote phones can sleep freely: the queue lives on the server and plays on the screen, and a phone reconnects by itself when woken.
 
@@ -108,4 +109,4 @@ The KFN format was described in UlduzSoft's reverse-engineering series:
 - `KFNB` magic, then header tags (4-char id + type byte; type 1 = int32, type 2 = length-prefixed bytes) up to `ENDH`.
 - Directory: entry count, then per entry: name, type (1 Song.ini, 2 music, 3 image, 4 font, 5 video), length, offset (from the end of the directory), stored length, flags (1 = encrypted).
 - Encrypted entries use AES-128-ECB with the 16-byte `FLID` header value as the key.
-- `Song.ini` lyrics effects (`ID=1`) contain `TextN` lines, where `/` splits syllables and blank lines are breaks, and `SyncN` start times in 1/100 s, one per syllable. A song can have several lyrics effects (duets, backing vocals), and each gets its own band on the screen.
+- `Song.ini` lyrics effects (`ID=1`) contain `TextN` lines, where `/` splits syllables and blank lines are breaks, and `SyncN` start times in 1/100 s, one per syllable. A song can have several lyrics effects (duets, backing vocals), which share the screen or get a part of it each, as the room is set up.

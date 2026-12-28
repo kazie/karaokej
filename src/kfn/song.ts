@@ -15,10 +15,11 @@ import {
   float,
   kfnColor,
   parseSongIni,
-  trajectoryName,
+  parseTrajectory,
   type Effect,
   type LyricsStyle,
   type SongIni,
+  type Trajectory,
 } from './parseSongIni'
 import { decodeTextByLine } from './text'
 import { buildTimeline, type Timeline } from './timeline'
@@ -31,11 +32,11 @@ export interface LyricsEffects {
   inactiveFrameColor: Keyframe<string>[]
   /** Effect on the syllable being sung. */
   selText: Keyframe<SelTextEffect>[]
-  /** KaraFun canvas units (800×600 reference). */
+  /** In steps from the middle of the screen: see `lyricsTranslate`. */
   offsetX: Keyframe<number>[]
   offsetY: Keyframe<number>[]
   /** How lines move (see {@link lineMotion}); songs may switch it with `ChgTrajectory`. */
-  trajectory: Keyframe<string>[]
+  trajectory: Keyframe<Trajectory>[]
 }
 
 export interface LyricsTrack {
@@ -105,7 +106,7 @@ function lyricsEffects(e: Extract<Effect, { kind: 'lyrics' }>, shift: number): L
       a.type === 'ChgSelTextEffect' ? { value: selTextEffect(a.params.Trajectory) } : undefined,
     ),
     trajectory: buildTrack(e.style.trajectory, e.animations, shift, (a) =>
-      a.type === 'ChgTrajectory' ? { value: trajectoryName(a.params.Trajectory) } : undefined,
+      a.type === 'ChgTrajectory' ? { value: parseTrajectory(a.params.Trajectory) } : undefined,
     ),
     ...offsetTracks(e, shift),
   }

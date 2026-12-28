@@ -179,6 +179,7 @@ onBeforeUnmount(() => {
       :text-weight="state.settings.textWeight"
       :scrolling="state.settings.scrolling"
       :motion="state.settings.motion"
+      :singers="state.settings.singers"
       :background-fit="state.settings.backgroundFit"
       @ready="onReady"
       @progress="onProgress"

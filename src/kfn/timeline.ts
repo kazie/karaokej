@@ -120,6 +120,10 @@ export function focusLineIndex(timeline: Timeline, timeMs: number): number {
   return last
 }
 
+/** The lines of all tracks that are sung, track by track. */
+export const sungLines = (timelines: readonly Timeline[]): { track: number; line: TimedLine }[] =>
+  timelines.flatMap((t, track) => t.lines.filter((l) => l.syllables.length).map((line) => ({ track, line })))
+
 /** Length of the 3-2-1 countdown before a line after a gap. */
 const COUNTDOWN_MS = 3000
 /** Pauses between lines at least this long count as interludes. */
@@ -138,9 +142,8 @@ export interface Gap {
  * song and look up with {@link gapAt}.
  */
 export function buildGaps(timelines: readonly Timeline[]): Gap[] {
-  const sung = timelines
-    .flatMap((t) => t.lines)
-    .filter((l) => l.syllables.length)
+  const sung = sungLines(timelines)
+    .map(({ line }) => line)
     .sort((a, b) => a.start - b.start)
   if (!sung.length) return []
   const gaps: Gap[] = [{ startMs: 0, endMs: sung[0]!.start }]
@@ -174,29 +177,27 @@ const LINGER_MS = 1000
 const ALWAYS: ShowWindow = { showFrom: -Infinity, hideAfter: Infinity }
 
 /**
- * Each line's {@link ShowWindow}, by line index. Lines are grouped into verses
- * split at pauses of at least `leadMs` + {@link MIN_HIDDEN_MS}; a verse shows
- * `leadMs` before it starts and {@link LINGER_MS} after it ends. Blank lines go
- * with the verse before them. `leadMs` 0 shows every line all the time.
- * Compute once per track.
+ * Each line's {@link ShowWindow}, by track and line index. The lines of all
+ * these tracks together are grouped into verses split at pauses of at least
+ * `leadMs` + {@link MIN_HIDDEN_MS}; a verse shows `leadMs` before it starts and
+ * {@link LINGER_MS} after it ends. `leadMs` 0 shows every line all the time.
+ * Blank lines are never drawn, so theirs don't matter. Compute once per song.
  */
-export function lineWindows(timeline: Timeline, leadMs: number): ShowWindow[] {
-  if (leadMs <= 0) return timeline.lines.map(() => ALWAYS)
+export function lineWindows(timelines: readonly Timeline[], leadMs: number): ShowWindow[][] {
+  const windows = timelines.map((t) => t.lines.map(() => ALWAYS))
+  if (leadMs <= 0) return windows
   let verse: ShowWindow | null = null
   let verseEnd = -Infinity
-  const windows = timeline.lines.map((line) => {
-    if (!line.syllables.length) return verse
+  for (const { track, line } of sungLines(timelines).sort((a, b) => a.line.start - b.line.start)) {
     if (!verse || line.start - verseEnd >= leadMs + MIN_HIDDEN_MS) {
       verse = { showFrom: line.start - leadMs, hideAfter: 0 }
       verseEnd = -Infinity
     }
     verseEnd = Math.max(verseEnd, line.end)
     verse.hideAfter = verseEnd + LINGER_MS
-    return verse
-  })
-  // Blank lines before the first verse go with it.
-  const first = windows.find((w) => w !== null) ?? ALWAYS
-  return windows.map((w) => w ?? first)
+    windows[track]![line.index] = verse
+  }
+  return windows
 }
 
 export const shownAt = (window: ShowWindow, timeMs: number): boolean =>
@@ -212,7 +213,7 @@ const TRACK_LEAD_MS = 3000
  * lines has none: it is never sung. Compute once per track.
  */
 export function trackWindows(timeline: Timeline, leadMs: number): ShowWindow[] {
-  return [...new Set(lineWindows(timeline, leadMs > 0 ? leadMs : TRACK_LEAD_MS))]
+  return [...new Set(lineWindows([timeline], leadMs > 0 ? leadMs : TRACK_LEAD_MS)[0])]
     .filter((w) => Number.isFinite(w.showFrom))
     .sort((a, b) => a.showFrom - b.showFrom)
 }
@@ -232,41 +233,6 @@ export function activeTracks(windows: readonly ShowWindow[][], timeMs: number, f
   const lastEnd = (ws: readonly ShowWindow[]) => Math.max(...ws.map((w) => w.hideAfter))
   const latest = Math.max(...windows.map(lastEnd))
   return Number.isFinite(latest) ? windows.flatMap((ws, i) => (lastEnd(ws) === latest ? [i] : [])) : []
-}
-
-/** A moment on the way of smoothly scrolling lyrics: at `atMs`, line `position` (with a fraction) is in the centre. */
-export interface ScrollPoint {
-  atMs: number
-  position: number
-}
-
-/**
- * How lyrics scroll smoothly. As a line starts, the centre is halfway between
- * it and the line sung before it, also past a blank line, so neither is far
- * off. The lyrics glide until the next line starts, so a pause slows them down.
- * Compute once per track and look up with {@link scrollPosition}.
- */
-export function scrollPath(timeline: Timeline): ScrollPoint[] {
-  const path: ScrollPoint[] = []
-  const add = (atMs: number, position: number) => {
-    // Sync marks can be out of order; the lyrics never turn back for that.
-    if (atMs > (path.at(-1)?.atMs ?? -Infinity)) path.push({ atMs, position })
-  }
-  const sung = timeline.lines.filter((l) => l.syllables.length)
-  sung.forEach((line, i) => add(line.start, ((sung[i - 1]?.index ?? line.index - 1) + line.index) / 2))
-  const last = sung.at(-1)
-  if (last) add(last.end, last.index + 0.5)
-  return path
-}
-
-/** Which line is in the centre at `timeMs`, with a fraction between lines. */
-export function scrollPosition(path: readonly ScrollPoint[], timeMs: number): number {
-  const i = path.findIndex((p) => p.atMs > timeMs)
-  const from = path[i - 1]
-  const to = path[i]
-  // Before the first point or after the last one.
-  if (!from || !to) return (to ?? path.at(-1))?.position ?? 0
-  return from.position + ((to.position - from.position) * (timeMs - from.atMs)) / (to.atMs - from.atMs)
 }
 
 /** Lines shown together by `Still` lyrics: indices `start` to `end` inclusive. */
@@ -306,6 +272,10 @@ export function stillPages(timeline: Timeline, maxLines: number): Page[] {
   })
   return pages
 }
+
+/** Pages of one line each, that take turns in the same spot. */
+export const spotPages = (timeline: Timeline): Page[] =>
+  sungLines([timeline]).map(({ line: { index } }) => ({ start: index, end: index, top: 0 }))
 
 /**
  * The lines `Still` lyrics show: the page with the line in focus. While its
