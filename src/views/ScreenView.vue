@@ -181,6 +181,7 @@ onBeforeUnmount(() => {
       :motion="state.settings.motion"
       :singers="state.settings.singers"
       :sung-lines="state.settings.sungLines"
+      :pause-bar-ms="state.settings.pauseBarMs"
       :background-fit="state.settings.backgroundFit"
       @ready="onReady"
       @progress="onProgress"

@@ -65,6 +65,7 @@ import {
   syllableProgress,
   type TimedLine,
   type TimedSyllable,
+  syllableIndexAt,
 } from '../kfn/timeline'
 import { REACH, SCROLL_SPEED, scrollPosition, type TrackLayout } from '../kfn/placement'
 import type {
@@ -517,9 +518,8 @@ function sungUntil(line: TimedLine): string {
   if (state !== 'current') return state === 'past' ? AFTER : BEFORE
   if (line.index !== focusIndex.value || !edges.value) return BEFORE
   if (props.highlight === 'instant') {
-    const started = line.syllables.filter((s) => props.clock() >= s.start).length
-    if (started === 0) return BEFORE
-    return started === line.syllables.length ? AFTER : `${edges.value[started]}px`
+    const next = syllableIndexAt(line, props.clock()) + 1
+    return next === line.syllables.length ? AFTER : `${edges.value[next]}px`
   }
   return front.value === null ? BEFORE : `${front.value}px`
 }

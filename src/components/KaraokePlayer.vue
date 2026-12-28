@@ -43,6 +43,8 @@ const props = withDefaults(
     singers?: SingersMode
     sungLines?: SungLinesMode
     backgroundFit?: BackgroundFit
+    /** Show a bar and a countdown in the intro and in pauses at least this long (ms); 0 never shows them. */
+    pauseBarMs?: number
     /** Show the native audio controls (for stories and local testing). */
     controls?: boolean
   }>(),
@@ -61,6 +63,7 @@ const props = withDefaults(
     singers: 'together',
     sungLines: 'dim',
     backgroundFit: 'whole',
+    pauseBarMs: 6000,
     controls: false,
   },
 )
@@ -98,10 +101,14 @@ const musicUrl = useObjectUrl(() =>
 /** Whether audio is actually playing (drives the video background). */
 const audioPlaying = ref(false)
 
-/** The song's intro and interludes, computed once per song. */
-const gaps = computed(() => buildGaps(props.song.lyrics.map((l) => l.timeline)))
+const timelines = computed(() => props.song.lyrics.map((l) => l.timeline))
+/** The song's intro and interludes, which can be skipped. Computed once per song. */
+const gaps = computed(() => buildGaps(timelines.value))
 /** The gap we're in, if any; the same object while it lasts. */
 const gap = computed(() => gapAt(gaps.value, time.value))
+/** The same for pauses that show a bar: the room may want it in shorter or only in longer ones. */
+const barGaps = computed(() => (props.pauseBarMs ? buildGaps(timelines.value, props.pauseBarMs) : []))
+const barGap = computed(() => gapAt(barGaps.value, time.value))
 /** The lyrics' sung color right now (songs may animate it), for the countdown. */
 const sungColor = useValue(() => props.song.lyrics[0]?.effects.activeColor ?? still('#fff'), clock)
 
@@ -272,7 +279,7 @@ defineExpose({ play })
         :singers="singers"
         :sung-lines="sungLines"
       />
-      <InterludeOverlay :gap="gap" :clock="clock" :color="sungColor" />
+      <InterludeOverlay :gap="barGap" :clock="clock" :color="sungColor" />
     </div>
     <audio
       v-if="musicUrl"

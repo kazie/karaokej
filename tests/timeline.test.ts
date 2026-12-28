@@ -11,6 +11,7 @@ import {
   trackWindows,
   shownAt,
   splitSyllables,
+  syllableIndexAt,
   stillPages,
   sungFrom,
   syllableProgress,
@@ -143,6 +144,13 @@ describe('buildTimeline', () => {
   })
 })
 
+describe('syllableIndexAt', () => {
+  it('is the syllable being sung, also when a mark before it is far too late', () => {
+    const line = buildTimeline(lyrics(['a b c d'], [100, 900, 200, 250])).lines[0]!
+    expect([1000, 2000, 2600].map((t) => syllableIndexAt(line, t))).toEqual([0, 2, 3])
+  })
+})
+
 describe('sungFrom', () => {
   const from = (syncs: number[]) => {
     const { lines } = buildTimeline({ texts: ['one two', 'three four'], syncs })
@@ -205,6 +213,13 @@ describe('buildGaps / gapAt', () => {
   it('ignores short pauses and the time after the last line', () => {
     expect(findGap([t], 13700)).toBeNull() // 0.5 s between c and d
     expect(findGap([t], 60_000)).toBeNull()
+  })
+
+  it('can ask for other pauses than those of 6 s or more, but always has the intro', () => {
+    const starts = (minMs: number) => buildGaps([t], minMs).map((g) => g.startMs)
+    expect(starts(9000)).toEqual([0, 3000]) // the pause is exactly 9 s
+    expect(starts(9001)).toEqual([0])
+    expect(starts(500)).toEqual([0, 3000, 13_500])
   })
 
   it('only counts a gap when no track is singing', () => {

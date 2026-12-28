@@ -85,6 +85,8 @@ export interface Look {
   singers: SingersMode
   sungLines: SungLinesMode
   backgroundFit: BackgroundFit
+  /** Show a bar and a countdown in the intro and in pauses at least this long; 0 never shows them. */
+  pauseBarMs: number
 }
 
 /** A room's settings: how songs look, and how the room works. */
@@ -104,6 +106,10 @@ export const MAX_BREAK_MS = 60 * 60_000
 
 /** Longest lead-in; for more, 0 shows the lyrics all the time. */
 export const MAX_LEAD_IN_MS = 60_000
+
+/** Shortest pause with room for a bar before the countdown, and the longest that a room can ask for. */
+export const MIN_PAUSE_BAR_MS = 5000
+export const MAX_PAUSE_BAR_MS = 60_000
 
 /** Playback speeds offered on the remote. */
 export const SPEED_STEPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.75, 2] as const

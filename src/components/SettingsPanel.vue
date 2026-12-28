@@ -5,6 +5,8 @@ import { REACH } from '../kfn/placement'
 import {
   MAX_BREAK_MS,
   MAX_LEAD_IN_MS,
+  MAX_PAUSE_BAR_MS,
+  MIN_PAUSE_BAR_MS,
   type BackgroundFit,
   type HighlightMode,
   type MotionMode,
@@ -81,6 +83,7 @@ const motion = setting('motion')
 const singers = setting('singers')
 const sungLines = setting('sungLines')
 const backgroundFit = setting('backgroundFit')
+const pauseBarMs = setting('pauseBarMs')
 const breakMs = setting('breakMs')
 const breakAfterSkip = setting('breakAfterSkip')
 const showQr = setting('showQr')
@@ -123,6 +126,10 @@ const showQr = setting('showQr')
     <p v-if="lateLyrics" class="settings-note">
       With smooth scrolling, lines come in about 5 seconds ahead at most. Line by line can show them earlier.
     </p>
+    <label>
+      Show a progress bar in pauses of at least (0 = never)
+      <SecondsField v-model="pauseBarMs" :min-ms="MIN_PAUSE_BAR_MS" :max-ms="MAX_PAUSE_BAR_MS" />
+    </label>
     <label>
       Highlight
       <select v-model="highlight" class="input-compact">
