@@ -27,6 +27,13 @@ describe('splitSyllables', () => {
     expect(splitSyllables('')).toEqual([])
   })
 
+  it('has an empty syllable where a slash has nothing before or after it', () => {
+    expect(splitSyllables('do/bi/ do')).toEqual(['do', 'bi ', '', 'do'])
+    expect(splitSyllables('and /all')).toEqual(['and ', '', 'all'])
+    expect(splitSyllables('i//ku')).toEqual(['i', '', 'ku'])
+    expect(splitSyllables('/')).toEqual([''])
+  })
+
   it('joins words linked by underscores into one syllable, shown with a space', () => {
     expect(splitSyllables('Cru/ci/fied, I_am the')).toEqual(['Cru', 'ci', 'fied, ', 'I am ', 'the'])
     expect(splitSyllables('sen/ton, and_sweep')).toEqual(['sen', 'ton, ', 'and sweep'])
@@ -52,8 +59,8 @@ describe('buildTimeline', () => {
     expect(t.lines[1]).toMatchObject({ syllables: [], start: 4000, end: 4000 })
   })
 
-  it('keeps one of several blank lines in a row', () => {
-    const { lines } = buildTimeline(lyrics(['', '', 'a', '', '', '', 'b', '', 'c'], [100, 200, 300]))
+  it('keeps one of several blank lines in a row, also when one has a slash', () => {
+    const { lines } = buildTimeline(lyrics(['', '', 'a', '', '/', '', 'b', '', 'c'], [100, 150, 200, 300]))
     expect(lines.map((l) => l.syllables[0]?.text ?? '')).toEqual(['', 'a', '', 'b', '', 'c'])
     expect(lines.map((l) => l.index)).toEqual([0, 1, 2, 3, 4, 5])
   })
@@ -82,6 +89,51 @@ describe('buildTimeline', () => {
     const missing = buildTimeline(lyrics(['a/b/c'], [100]))
     expect(missing.warnings[0]).toMatch(/3 syllables but only 1/)
     expect(buildTimeline(lyrics(['a'], [1, 2])).warnings[0]).toMatch(/1 syllables but 2/)
+  })
+
+  it('uses up a sync mark for an empty syllable, which is never shown', () => {
+    const { lines, warnings } = buildTimeline(
+      lyrics(
+        ['do/bi/', 'and /all i//ku', '/', 'end'],
+        [100, 150, 180, 300, 320, 340, 360, 370, 390, 500, 600],
+      ),
+    )
+    expect(warnings).toEqual([])
+    expect(lines.map((l) => l.syllables.map((s) => [s.text, s.start, s.end]))).toEqual([
+      [
+        ['do', 1000, 1500],
+        ['bi', 1500, 1800],
+      ],
+      [
+        ['and ', 3000, 3200],
+        ['all ', 3400, 3600],
+        ['i', 3600, 3700],
+        ['ku', 3900, 5400],
+      ],
+      [],
+      [['end', 6000, 7500]],
+    ])
+    expect(lines[2]).toMatchObject({ start: 5400, end: 5400 })
+  })
+
+  it.each([
+    ['ends the last word sooner', 180, 1800],
+    ['is far too late', 9000, 3000],
+    ['is as early as the word', 150, 3000],
+    ['is too early', 0, 3000],
+  ])('keeps the time of a line when the mark of the slash after it %s', (_, mark, end) => {
+    const { lines } = buildTimeline(lyrics(['do/bi/', 'x'], [100, 150, mark, 9100]))
+    expect(lines[0]).toMatchObject({ start: 1000, end })
+    expect(lines[0]!.syllables[1]).toMatchObject({ text: 'bi', start: 1500, end })
+  })
+
+  it.each([0, 9000])('keeps the time of the lines around a line of only a slash marked at %i', (mark) => {
+    const { lines } = buildTimeline(lyrics(['a', '/', 'b'], [500, mark, 600]))
+    expect(lines.map((l) => [l.start, l.end])).toEqual([
+      [5000, 6000],
+      [6000, 6000],
+      [6000, 7500],
+    ])
   })
 
   it('leaves out text without sync marks', () => {
