@@ -273,11 +273,17 @@ describe('layOutTracks', () => {
     expect(layOut([singer(), singer({ trajectory: 'Still' })], { motion: 'up' }).apart).toBe(false)
   })
 
-  it('gives singers a part each when they would run through each other, or share a spot', () => {
-    expect(layOut([singer(), singer({ trajectory: 'PlainTopToBottom' })]).apart).toBe(true)
+  it('gives singers a part each when they would cover each other, unless they may overlap', () => {
+    const crossing = [singer(), singer({ trajectory: 'PlainTopToBottom' })]
     const spots = (y: number) => [singer({ trajectory: 'Still', y: 20 }), singer({ trajectory: 'Still', y })]
-    expect(layOut(spots(21)).apart).toBe(true)
+    for (const tracks of [crossing, spots(21)]) {
+      expect(layOut(tracks).apart).toBe(true)
+      expect(layOut(tracks, { singers: 'overlap' }).apart).toBe(false)
+    }
     expect(layOut(spots(-20)).apart).toBe(false)
+    // Each scrolls as if alone, so both are in the middle when they are sung.
+    const alone = crossing.map((track) => layOut([track]).tracks[0])
+    expect(layOut(crossing, { singers: 'overlap' }).tracks).toEqual(alone)
   })
 
   it('keeps the height of singers who do not share rows', () => {
@@ -288,10 +294,12 @@ describe('layOutTracks', () => {
     expect(raised([singer({ y: 5 }), singer()], 'smooth')).toEqual([true, true])
   })
 
-  it('gives singers a part each when one only stands still for a while', () => {
+  it('always gives singers a part each when one stands still in the middle, even for a while', () => {
     const changes = singer({ y: 20 })
     changes.effects.trajectory.push(from(5000, { name: 'Still', speed: 1 }))
-    expect(layOut([singer(), changes]).apart).toBe(true)
+    for (const inTheWay of [changes, singer({ trajectory: 'Still' })])
+      for (const singers of ['together', 'overlap'] as const)
+        expect(layOut([singer(), inTheWay], { singers }).apart).toBe(true)
   })
 
   it('uses what the song sets at the very start', () => {

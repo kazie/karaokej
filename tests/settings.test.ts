@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, LOOKS, parseSettings } from '../src/shared/settings'
+import { DEFAULT_SETTINGS, LOOKS, parseSettings, readSettings } from '../src/shared/settings'
 
 describe('parseSettings', () => {
   it('falls back to the defaults', () => {
@@ -52,5 +52,9 @@ describe('LOOKS', () => {
       backgroundFit: 'fill',
     })
     expect({ ...before, ...LOOKS.karaokej }).toEqual({ ...DEFAULT_SETTINGS, ...room })
+  })
+
+  it.each(Object.entries(LOOKS))('has only values that a room can store: %s', (_, look) => {
+    expect(readSettings(look)).toEqual({ valid: look, invalid: [] })
   })
 })

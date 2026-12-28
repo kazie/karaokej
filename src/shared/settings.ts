@@ -25,7 +25,7 @@ export const LOOKS = {
     textWeight: 'song',
     scrolling: 'smooth',
     motion: 'song',
-    singers: 'together',
+    singers: 'overlap',
     sungLines: 'keep',
     backgroundFit: 'stretch',
   },
