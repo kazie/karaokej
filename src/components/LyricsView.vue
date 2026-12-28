@@ -67,7 +67,14 @@ import {
   type TimedSyllable,
 } from '../kfn/timeline'
 import { REACH, SCROLL_SPEED, scrollPosition, type TrackLayout } from '../kfn/placement'
-import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode, TextWeight } from '../shared/protocol'
+import type {
+  HighlightMode,
+  MotionMode,
+  OutlineWidth,
+  ScrollingMode,
+  SungLinesMode,
+  TextWeight,
+} from '../shared/protocol'
 
 /**
  * Lyrics of one track, moving in the column that {@link LyricsStage} lays out. Sizes use container query units, so the
@@ -101,6 +108,8 @@ const props = withDefaults(
     scrolling?: ScrollingMode
     /** Whether the song decides which way lyrics move, or they always scroll up. */
     motion?: MotionMode
+    /** Dim lines once they are sung, or let them keep their color. */
+    sungLines?: SungLinesMode
   }>(),
   {
     apart: false,
@@ -111,6 +120,7 @@ const props = withDefaults(
     textWeight: 'song',
     scrolling: 'smooth',
     motion: 'song',
+    sungLines: 'dim',
   },
 )
 
@@ -300,6 +310,7 @@ const rootStyle = computed(() => {
     '--unsung-frame': unsung.frame,
     '--unsung-opacity': unsung.opacity,
     '--outline': `${style.value.frameWidth * OUTLINE_EM_PER_LEVEL * OUTLINE_SCALE[props.outline]}em`,
+    '--past-opacity': props.sungLines === 'dim' ? 0.35 : 1,
     '--sel-intensity': selEffect.value.intensity,
     '--aspect': style.value.aspectRatio,
     ...position.value,
@@ -642,7 +653,7 @@ function sungUntil(line: TimedLine): string {
 }
 
 .line.past {
-  opacity: 0.35;
+  opacity: var(--past-opacity);
 }
 
 .line.hidden {

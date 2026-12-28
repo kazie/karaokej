@@ -171,9 +171,14 @@ const showVideo = computed(() => !videoEnded.value || !!props.video?.displayLast
 }
 
 .fill .picture,
+.stretch .picture,
 .whole .picture::before,
 .whole .picture::after {
   background: var(--picture) center / cover no-repeat;
+}
+
+.stretch .picture {
+  background-size: 100% 100%;
 }
 
 /* The whole picture, over a blurred copy that fills the screen. Both are inside the layer, so transitions move them as one. */

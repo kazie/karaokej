@@ -57,17 +57,20 @@ export const SCROLLING_MODES: readonly ScrollingMode[] = ['smooth', 'lines']
 export type MotionMode = 'song' | 'up'
 export const MOTION_MODES: readonly MotionMode[] = ['song', 'up']
 
-/** How background pictures fit the screen: all of the picture, over a blurred copy, or cropped to fill it. */
-export type BackgroundFit = 'whole' | 'fill'
-export const BACKGROUND_FITS: readonly BackgroundFit[] = ['whole', 'fill']
+/** How background pictures fit the screen: whole over a blurred copy, cropped, or stretched as in KaraFun. */
+export type BackgroundFit = 'whole' | 'fill' | 'stretch'
+export const BACKGROUND_FITS: readonly BackgroundFit[] = ['whole', 'fill', 'stretch']
+
+/** Whether lines that have been sung are dimmed, or keep their color until they are gone, as in KaraFun. */
+export type SungLinesMode = 'dim' | 'keep'
+export const SUNG_LINES_MODES: readonly SungLinesMode[] = ['dim', 'keep']
 
 /** Whether several singers share the screen, as in KaraFun, or get one part of it each. */
 export type SingersMode = 'together' | 'apart'
 export const SINGERS_MODES: readonly SingersMode[] = ['together', 'apart']
 
-export interface SessionSettings {
-  /** Skip long intros and interludes automatically, to the countdown. */
-  autoSkipInterludes: boolean
+/** How songs look. A look sets all of these at once: see `LOOKS`. */
+export interface Look {
   /** Show a verse's lines this long before they are sung; 0 shows them all the time. */
   leadInMs: number
   highlight: HighlightMode
@@ -76,7 +79,14 @@ export interface SessionSettings {
   scrolling: ScrollingMode
   motion: MotionMode
   singers: SingersMode
+  sungLines: SungLinesMode
   backgroundFit: BackgroundFit
+}
+
+/** A room's settings: how songs look, and how the room works. */
+export interface SessionSettings extends Look {
+  /** Skip long intros and interludes automatically, to the countdown. */
+  autoSkipInterludes: boolean
   /** Pause between two songs, so the next singer can get ready; 0 for none, at most {@link MAX_BREAK_MS}. */
   breakMs: number
   /** Whether a skipped song is followed by that pause too. */

@@ -11,12 +11,14 @@ import {
   OUTLINE_WIDTHS,
   SCROLLING_MODES,
   SINGERS_MODES,
+  SUNG_LINES_MODES,
   TEXT_WEIGHTS,
   type HighlightMode,
   type MotionMode,
   type OutlineWidth,
   type ScrollingMode,
   type SingersMode,
+  type SungLinesMode,
   type TextWeight,
 } from '../shared/protocol'
 import { DEFAULT_SETTINGS } from '../shared/settings'
@@ -39,6 +41,7 @@ const state = reactive({
   textWeight: DEFAULT_SETTINGS.textWeight as TextWeight,
   scrolling: DEFAULT_SETTINGS.scrolling as ScrollingMode,
   motion: DEFAULT_SETTINGS.motion as MotionMode,
+  sungLines: DEFAULT_SETTINGS.sungLines as SungLinesMode,
   frameWidth: 3,
   colors: {
     activeColor: '#c7e55c',
@@ -127,6 +130,7 @@ const outlines = OUTLINE_WIDTHS.map((w) => ({ label: w, value: w }))
 const weights = TEXT_WEIGHTS.map((w) => ({ label: w, value: w }))
 const scrollings = SCROLLING_MODES.map((m) => ({ label: m, value: m }))
 const singersModes = SINGERS_MODES.map((m) => ({ label: m, value: m }))
+const sungLinesModes = SUNG_LINES_MODES.map((m) => ({ label: m, value: m }))
 const motionModes = MOTION_MODES.map((m) => ({ label: m, value: m }))
 const alignments = ['left', 'center', 'right'].map((a) => ({ label: a, value: a }))
 /** KaraFun trajectories we support: scroll up (the usual), scroll down, or a still page at a time. */
@@ -154,6 +158,7 @@ const motions = [
           :text-weight="state.textWeight"
           :scrolling="state.scrolling"
           :motion="state.motion"
+          :sung-lines="state.sungLines"
         />
       </div>
       <template #controls>
@@ -186,6 +191,7 @@ const motions = [
         <HstSlider v-model="state.speed" title="The song's speed" :min="0.5" :max="2" :step="0.1" />
         <HstButtonGroup v-model="state.motion" title="Who decides the motion" :options="motionModes" />
         <HstButtonGroup v-model="state.scrolling" title="Scrolling" :options="scrollings" />
+        <HstButtonGroup v-model="state.sungLines" title="Sung lines" :options="sungLinesModes" />
         <HstCheckbox v-model="state.fade" title="Fade lines in and out" />
         <HstCheckbox v-model="state.compact" title="Compact (as in one part each)" />
       </template>

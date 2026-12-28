@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, parseSettings } from '../src/shared/settings'
+import { DEFAULT_SETTINGS, LOOKS, parseSettings } from '../src/shared/settings'
 
 describe('parseSettings', () => {
   it('falls back to the defaults', () => {
@@ -24,13 +24,33 @@ describe('parseSettings', () => {
       leadInMs: 2000,
       highlight: 7,
       outline: 'huge',
-      backgroundFit: 'stretch',
+      backgroundFit: 'tiles',
       scrolling: 'backwards',
       motion: 'down',
       textWeight: 'thin',
       singers: 'choir',
+      sungLines: 'gone',
       removedSetting: true,
     }
     expect(parseSettings(stored)).toEqual({ ...DEFAULT_SETTINGS, leadInMs: 2000 })
+  })
+})
+
+describe('LOOKS', () => {
+  it('replaces every setting for how songs look, and none of the others', () => {
+    const room = { autoSkipInterludes: true, breakMs: 7000, breakAfterSkip: false, showQr: true }
+    const before = parseSettings({
+      ...room,
+      leadInMs: 9000,
+      highlight: 'instant',
+      outline: 'extra',
+      textWeight: 'bold',
+      scrolling: 'lines',
+      motion: 'up',
+      singers: 'apart',
+      sungLines: 'keep',
+      backgroundFit: 'fill',
+    })
+    expect({ ...before, ...LOOKS.karaokej }).toEqual({ ...DEFAULT_SETTINGS, ...room })
   })
 })

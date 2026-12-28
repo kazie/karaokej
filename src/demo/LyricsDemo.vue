@@ -11,6 +11,7 @@ import type {
   OutlineWidth,
   ScrollingMode,
   SingersMode,
+  SungLinesMode,
   TextWeight,
 } from '../shared/protocol'
 import { makeDemoKfn, makeDuetDemoKfn, makeGroupDemoKfn } from './demoSong'
@@ -36,6 +37,7 @@ const props = withDefaults(
     scrolling?: ScrollingMode
     motion?: MotionMode
     singers?: SingersMode
+    sungLines?: SungLinesMode
     /** Which demo song: the duet and group demos have several singers. */
     demo?: 'solo' | 'duet' | 'group'
   }>(),
@@ -53,6 +55,7 @@ const props = withDefaults(
     scrolling: 'smooth',
     motion: 'song',
     singers: 'together',
+    sungLines: 'dim',
     demo: 'solo',
   },
 )
@@ -129,5 +132,6 @@ defineExpose({ duration })
     :scrolling="scrolling"
     :motion="motion"
     :singers="singers"
+    :sung-lines="sungLines"
   />
 </template>
