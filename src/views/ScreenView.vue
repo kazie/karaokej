@@ -180,6 +180,7 @@ onBeforeUnmount(() => {
       :scrolling="state.settings.scrolling"
       :motion="state.settings.motion"
       :singers="state.settings.singers"
+      :sung-lines="state.settings.sungLines"
       :background-fit="state.settings.backgroundFit"
       @ready="onReady"
       @progress="onProgress"

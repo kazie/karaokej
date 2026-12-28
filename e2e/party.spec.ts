@@ -32,6 +32,14 @@ test('a phone queues a song and the screen plays it', async ({ browser }) => {
   await expect(second).toContainClass('future')
   await expect(second).toContainClass('current')
   await expect(first).toContainClass('past')
+  // Sung lines are dimmed, and fade away completely before they are gone.
+  await expect(first).toHaveCSS('opacity', '0.35')
+  await screen.waitForFunction(
+    () =>
+      [...document.querySelectorAll('.line.past.hidden')].some((el) => getComputedStyle(el).opacity === '0'),
+    null,
+    { timeout: 10_000 },
+  )
 
   expect(errors).toEqual([])
 })
@@ -79,6 +87,41 @@ test('a line is colored while it is sung, also the first one after a long intro'
   await expect
     .poll(() => first.evaluate((el) => el.style.getPropertyValue('--sung-until')))
     .toMatch(/^\d.*px$/)
+
+  expect(errors).toEqual([])
+})
+
+test('one tap on a phone makes songs look like KaraFun, and another one brings our own look back', async ({
+  browser,
+}) => {
+  const { screen, phone, errors } = await startParty(browser)
+  const picture = screen.locator('.picture').first()
+  const mafia = phone.getByRole('button', { name: 'Mafia defaults' })
+  const ours = phone.getByRole('button', { name: 'Karaokej defaults' })
+
+  await phone.getByRole('button', { name: 'Settings' }).click()
+  await expect(ours).toHaveAttribute('aria-pressed', 'true')
+  await phone.getByLabel('Show the QR code during songs').check()
+  await phone.getByLabel('Scrolling').selectOption('Line by line')
+  await expect(ours).toHaveAttribute('aria-pressed', 'false')
+
+  await mafia.click()
+  await expect(mafia).toHaveAttribute('aria-pressed', 'true')
+  await expect(picture).toHaveCSS('background-size', '100% 100%')
+  await expect(phone.getByLabel('Scrolling')).toHaveValue('smooth')
+  // A sung line keeps its color, also once any fade is over.
+  const sung = screen.locator('.line.past:not(.hidden)').first()
+  await expect(sung).toBeAttached({ timeout: 15_000 })
+  const opacity = await sung.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished))
+    return getComputedStyle(el).opacity
+  })
+  expect(opacity).toBe('1')
+
+  await ours.click()
+  await expect(ours).toHaveAttribute('aria-pressed', 'true')
+  await expect(picture).not.toHaveCSS('background-size', '100% 100%')
+  await expect(phone.getByLabel('Show the QR code during songs')).toBeChecked()
 
   expect(errors).toEqual([])
 })

@@ -7,20 +7,44 @@ import {
   OUTLINE_WIDTHS,
   SCROLLING_MODES,
   SINGERS_MODES,
+  SUNG_LINES_MODES,
   TEXT_WEIGHTS,
+  type Look,
   type SessionSettings,
 } from './protocol'
 
+/**
+ * Looks that a room can switch to in one go. "Mafia" is close to KaraFun, for
+ * those who are used to that; "Karaokej" is how new rooms look.
+ */
+export const LOOKS = {
+  mafia: {
+    leadInMs: 0,
+    highlight: 'wipe',
+    outline: 'normal',
+    textWeight: 'song',
+    scrolling: 'smooth',
+    motion: 'song',
+    singers: 'together',
+    sungLines: 'keep',
+    backgroundFit: 'stretch',
+  },
+  karaokej: {
+    leadInMs: 3000,
+    highlight: 'wipe',
+    outline: 'normal',
+    textWeight: 'song',
+    scrolling: 'smooth',
+    motion: 'song',
+    singers: 'together',
+    sungLines: 'dim',
+    backgroundFit: 'whole',
+  },
+} satisfies Record<string, Look>
+
 export const DEFAULT_SETTINGS: SessionSettings = {
+  ...LOOKS.karaokej,
   autoSkipInterludes: false,
-  leadInMs: 3000,
-  highlight: 'wipe',
-  outline: 'normal',
-  textWeight: 'song',
-  scrolling: 'smooth',
-  motion: 'song',
-  singers: 'together',
-  backgroundFit: 'whole',
   breakMs: 0,
   breakAfterSkip: true,
   showQr: false,
@@ -46,6 +70,7 @@ const FIELDS: { [K in keyof SessionSettings]: (v: unknown) => SessionSettings[K]
   scrolling: oneOf(SCROLLING_MODES),
   motion: oneOf(MOTION_MODES),
   singers: oneOf(SINGERS_MODES),
+  sungLines: oneOf(SUNG_LINES_MODES),
   backgroundFit: oneOf(BACKGROUND_FITS),
   breakMs: msUpTo(MAX_BREAK_MS),
   breakAfterSkip: bool,
@@ -76,3 +101,7 @@ export const parseSettings = (stored: unknown): SessionSettings => ({
   ...DEFAULT_SETTINGS,
   ...readSettings(stored).valid,
 })
+
+/** Whether the settings already have all of these values. */
+export const hasSettings = (settings: SessionSettings, wanted: Partial<SessionSettings>): boolean =>
+  (Object.keys(wanted) as (keyof SessionSettings)[]).every((name) => settings[name] === wanted[name])

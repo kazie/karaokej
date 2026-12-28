@@ -11,6 +11,7 @@ import type {
   OutlineWidth,
   ScrollingMode,
   SingersMode,
+  SungLinesMode,
   TextWeight,
 } from '../shared/protocol'
 
@@ -36,6 +37,7 @@ const props = withDefaults(
     scrolling?: ScrollingMode
     motion?: MotionMode
     singers?: SingersMode
+    sungLines?: SungLinesMode
   }>(),
   {
     fontScale: 0.3,
@@ -48,6 +50,7 @@ const props = withDefaults(
     scrolling: 'smooth',
     motion: 'song',
     singers: 'together',
+    sungLines: 'dim',
   },
 )
 
@@ -114,6 +117,7 @@ const captions = (area: { tracks: number[] }) =>
         :text-weight="textWeight"
         :scrolling="scrolling"
         :motion="motion"
+        :sung-lines="sungLines"
       />
       <div class="captions">
         <span

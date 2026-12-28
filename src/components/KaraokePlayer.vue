@@ -16,6 +16,7 @@ import type {
   PlaybackRequest,
   ScrollingMode,
   SingersMode,
+  SungLinesMode,
   TextWeight,
 } from '../shared/protocol'
 import { errorMessage, isAbortError } from '../shared/errors'
@@ -40,6 +41,7 @@ const props = withDefaults(
     scrolling?: ScrollingMode
     motion?: MotionMode
     singers?: SingersMode
+    sungLines?: SungLinesMode
     backgroundFit?: BackgroundFit
     /** Show the native audio controls (for stories and local testing). */
     controls?: boolean
@@ -57,6 +59,7 @@ const props = withDefaults(
     scrolling: 'smooth',
     motion: 'song',
     singers: 'together',
+    sungLines: 'dim',
     backgroundFit: 'whole',
     controls: false,
   },
@@ -267,6 +270,7 @@ defineExpose({ play })
         :scrolling="scrolling"
         :motion="motion"
         :singers="singers"
+        :sung-lines="sungLines"
       />
       <InterludeOverlay :gap="gap" :clock="clock" :color="sungColor" />
     </div>

@@ -9,7 +9,7 @@ import {
   type ScanStatus,
   type SessionState,
 } from './protocol'
-import { DEFAULT_SETTINGS } from './settings'
+import { DEFAULT_SETTINGS, hasSettings } from './settings'
 
 /** Reducer actions: client commands, with `enqueue` carrying a resolved queue item, plus server events. */
 export type SessionAction =
@@ -165,13 +165,10 @@ export function reduce(state: SessionState, action: SessionAction, now: number):
       const playbackRate = snapSpeed(action.rate)
       return playbackRate === state.playbackRate ? state : { ...state, playbackRate }
     }
-    case 'updateSettings': {
-      const settings = { ...state.settings, ...action.settings }
-      const changed = Object.entries(settings).some(
-        ([name, value]) => state.settings[name as keyof SessionSettings] !== value,
-      )
-      return changed ? { ...state, settings } : state
-    }
+    case 'updateSettings':
+      return hasSettings(state.settings, action.settings)
+        ? state
+        : { ...state, settings: { ...state.settings, ...action.settings } }
     case 'setBall': {
       const current = state.current && setBall(state.current, action.itemId, action.enabled)
       const queue = state.queue.map((i) => setBall(i, action.itemId, action.enabled))

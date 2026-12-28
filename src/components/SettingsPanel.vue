@@ -12,8 +12,10 @@ import {
   type ScrollingMode,
   type SessionSettings,
   type SingersMode,
+  type SungLinesMode,
   type TextWeight,
 } from '../shared/protocol'
+import { hasSettings, LOOKS } from '../shared/settings'
 
 const props = defineProps<{
   settings: SessionSettings
@@ -32,9 +34,22 @@ const WEIGHT_LABELS: Record<TextWeight, string> = { song: 'Follow the song', bol
 const SCROLLING_LABELS: Record<ScrollingMode, string> = { smooth: 'Smooth', lines: 'Line by line' }
 const MOTION_LABELS: Record<MotionMode, string> = { song: 'Follow the song', up: 'Always scroll up' }
 const SINGERS_LABELS: Record<SingersMode, string> = { together: 'Together', apart: 'One part each' }
-const FIT_LABELS: Record<BackgroundFit, string> = { whole: 'Whole picture', fill: 'Fill screen' }
+const SUNG_LABELS: Record<SungLinesMode, string> = { dim: 'Fade', keep: 'Keep color' }
+const LOOK_LABELS: Record<keyof typeof LOOKS, string> = {
+  mafia: 'Mafia defaults',
+  karaokej: 'Karaokej defaults',
+}
+const FIT_LABELS: Record<BackgroundFit, string> = {
+  whole: 'Whole picture',
+  fill: 'Fill screen',
+  stretch: 'Stretch to fill',
+}
 /** Bumped to draw the controls afresh when a change was not sent, so they show the settings as they are. */
 const redraw = ref(0)
+
+function send(change: Partial<SessionSettings>): void {
+  if (!props.update(change)) redraw.value++
+}
 
 /** One setting for `v-model`: reads it from the session, and sends changes. */
 function setting<K extends keyof SessionSettings>(name: K) {
@@ -43,7 +58,7 @@ function setting<K extends keyof SessionSettings>(name: K) {
     set(value: SessionSettings[K]) {
       const change: Partial<SessionSettings> = {}
       change[name] = value
-      if (!props.update(change)) redraw.value++
+      send(change)
     },
   })
 }
@@ -60,6 +75,7 @@ const lateLyrics = computed(
 )
 const motion = setting('motion')
 const singers = setting('singers')
+const sungLines = setting('sungLines')
 const backgroundFit = setting('backgroundFit')
 const breakMs = setting('breakMs')
 const breakAfterSkip = setting('breakAfterSkip')
@@ -68,6 +84,18 @@ const showQr = setting('showQr')
 
 <template>
   <section :key="redraw" class="settings" aria-label="Settings">
+    <div class="looks" role="group" aria-label="How songs look">
+      <button
+        v-for="(label, name) in LOOK_LABELS"
+        :key="name"
+        type="button"
+        class="btn-secondary"
+        :aria-pressed="hasSettings(settings, LOOKS[name])"
+        @click="send(LOOKS[name])"
+      >
+        {{ label }}
+      </button>
+    </div>
     <label>
       Pause between songs (0 = off)
       <SecondsField v-model="breakMs" :max-ms="MAX_BREAK_MS" />
@@ -128,6 +156,12 @@ const showQr = setting('showQr')
       </select>
     </label>
     <label>
+      Sung lines
+      <select v-model="sungLines" class="input-compact">
+        <option v-for="(label, mode) in SUNG_LABELS" :key="mode" :value="mode">{{ label }}</option>
+      </select>
+    </label>
+    <label>
       Background picture
       <select v-model="backgroundFit" class="input-compact">
         <option v-for="(label, fit) in FIT_LABELS" :key="fit" :value="fit">{{ label }}</option>
@@ -144,6 +178,21 @@ const showQr = setting('showQr')
   border-radius: var(--radius);
   background: var(--surface);
   font-size: 0.9em;
+}
+
+.looks {
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 0.8rem;
+}
+
+.looks button {
+  flex: 1;
+  padding: 0.5rem;
+}
+
+.looks button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .settings label {
