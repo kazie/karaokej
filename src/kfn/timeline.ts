@@ -10,7 +10,7 @@ export interface TimedSyllable {
 
 export interface TimedLine {
   index: number
-  /** Empty for a blank (paragraph break) line, and for one without sync marks. */
+  /** Empty for a blank (paragraph break) line, one of only `/`, and one without sync marks. */
   syllables: TimedSyllable[]
   start: number
   end: number
@@ -27,15 +27,15 @@ export const MAX_TRAILING_SYLLABLE_MS = 1500
 /**
  * Split a KaraFun lyric line into syllables: spaces separate words, `/`
  * separates syllables, and `_` joins words into one syllable (shown as a space).
+ * A `/` at the start or end of a word, or next to another `/`, gives an empty
+ * syllable with a sync mark of its own. A word that is only `/` is one, not two.
  */
 export function splitSyllables(line: string): string[] {
   const words = line.split(' ').filter((w) => w !== '')
   return words.flatMap((word, wi) => {
-    const parts = word
-      .split('/')
-      .filter((p) => p !== '')
-      .map((p) => p.replaceAll('_', ' '))
-    if (wi < words.length - 1 && parts.length) parts[parts.length - 1] += ' '
+    const parts = word === '/' ? [''] : word.replaceAll('_', ' ').split('/')
+    const last = parts.findLastIndex((p) => p !== '')
+    if (wi < words.length - 1 && last >= 0) parts[last] += ' '
     return parts
   })
 }
@@ -46,19 +46,12 @@ export function buildTimeline(lyrics: Pick<LyricsEffect, 'texts' | 'syncs'>, glo
   const toMs = (cs: number) => (cs + globalShiftCs) * 10
   let next = 0
 
-  const lines: TimedLine[] = lyrics.texts
-    .map(splitSyllables)
-    // One blank line is enough of a gap: more of them would only push the next line off the screen.
-    .filter((syllables, i, all) => syllables.length || !i || all[i - 1]!.length)
-    .map((syllables, index) => ({
-      index,
-      syllables: syllables.flatMap((text): TimedSyllable[] => {
-        const cs = lyrics.syncs[next++]
-        return cs === undefined ? [] : [{ text, start: toMs(cs), end: toMs(cs) }]
-      }),
-      start: 0,
-      end: 0,
-    }))
+  const marked = lyrics.texts.map((line) =>
+    splitSyllables(line).flatMap((text) => {
+      const cs = lyrics.syncs[next++]
+      return cs === undefined ? [] : [{ text, start: toMs(cs) }]
+    }),
+  )
 
   if (next > lyrics.syncs.length) {
     warnings.push(`Lyrics have ${next} syllables but only ${lyrics.syncs.length} sync marks`)
@@ -66,27 +59,32 @@ export function buildTimeline(lyrics: Pick<LyricsEffect, 'texts' | 'syncs'>, glo
     warnings.push(`Lyrics have ${next} syllables but ${lyrics.syncs.length} sync marks`)
   }
 
-  const timed = lines.filter((l) => l.syllables.length > 0)
-  timed.forEach((line, li) => {
-    const nextLineStart = timed[li + 1]?.syllables[0]?.start ?? Infinity
-    line.syllables.forEach((syl, si) => {
-      const following = line.syllables[si + 1]?.start
-      syl.end =
-        following !== undefined
-          ? Math.max(syl.start, following)
-          : Math.min(nextLineStart, syl.start + MAX_TRAILING_SYLLABLE_MS)
-    })
-    line.end = line.syllables[line.syllables.length - 1]!.end
-    // A line marked far too late would otherwise hold up every line after it.
-    line.start = Math.min(line.syllables[0]!.start, line.end)
-  })
-
-  // Blank lines sit between their neighbours in time.
+  const isShown = (syl: { text: string }) => syl.text !== ''
+  const lines: TimedLine[] = []
   let prevEnd = 0
-  for (const line of lines) {
-    if (line.syllables.length) prevEnd = line.end
-    else line.start = line.end = prevEnd
-  }
+  marked.forEach((marks, li) => {
+    const nextLine = marked.find((m, i) => i > li && m.some(isShown))
+    const nextLineStart = nextLine?.find(isShown)?.start ?? Infinity
+    const lastShown = marks.findLastIndex(isShown)
+    const syllables = marks
+      .map(({ text, start }, si): TimedSyllable => {
+        const next = marks[si + 1]?.start ?? Infinity
+        // The mark of an empty syllable can end a line sooner, but not hold it.
+        const until =
+          si < lastShown
+            ? Math.max(start, next)
+            : Math.min(next > start ? next : Infinity, start + MAX_TRAILING_SYLLABLE_MS)
+        return { text, start, end: Math.min(until, nextLineStart) }
+      })
+      .filter(isShown)
+    // One blank line is enough of a gap: more of them would only push the next line off the screen.
+    if (!syllables.length && lines.at(-1)?.syllables.length === 0) return
+    // Blank lines sit between their neighbours in time.
+    const end = syllables.at(-1)?.end ?? prevEnd
+    // A line marked far too late would otherwise hold up every line after it.
+    lines.push({ index: lines.length, syllables, start: Math.min(syllables[0]?.start ?? end, end), end })
+    prevEnd = end
+  })
 
   return { lines, warnings }
 }
