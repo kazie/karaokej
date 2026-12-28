@@ -33,7 +33,11 @@ const OUTLINE_LABELS: Record<OutlineWidth, string> = {
 const WEIGHT_LABELS: Record<TextWeight, string> = { song: 'Follow the song', bold: 'Always bold' }
 const SCROLLING_LABELS: Record<ScrollingMode, string> = { smooth: 'Smooth', lines: 'Line by line' }
 const MOTION_LABELS: Record<MotionMode, string> = { song: 'Follow the song', up: 'Always scroll up' }
-const SINGERS_LABELS: Record<SingersMode, string> = { together: 'Together', apart: 'One part each' }
+const SINGERS_LABELS: Record<SingersMode, string> = {
+  together: 'Together',
+  overlap: 'Together, may overlap',
+  apart: 'One part each',
+}
 const SUNG_LABELS: Record<SungLinesMode, string> = { dim: 'Fade', keep: 'Keep color' }
 const LOOK_LABELS: Record<keyof typeof LOOKS, string> = {
   mafia: 'Mafia defaults',

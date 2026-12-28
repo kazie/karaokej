@@ -351,8 +351,9 @@ function collide(a: ReturnType<typeof placing>, b: ReturnType<typeof placing>, l
 
 /**
  * Lays out all singers of a song. They share the screen, unless the room wants
- * them `apart` or the song would have them cover each other. Compute once per
- * song and settings.
+ * them `apart` or the song would have them cover each other. With `overlap`,
+ * only lyrics that stand in the middle still split it. Compute once per song and
+ * settings.
  */
 export function layOutTracks(
   tracks: readonly LyricsTrack[],
@@ -360,8 +361,10 @@ export function layOutTracks(
 ): { apart: boolean; tracks: TrackLayout[] } {
   const placings = tracks.map((t) => placing(t, mode))
   const lineHeights = tracks.map((t) => t.style.fontSize * fontScale * DRAWN_LINE_EM)
+  const lineHeight = Math.max(...lineHeights)
   const covers = placings.some(
-    (a, i) => a.blocks || placings.slice(0, i).some((b) => collide(a, b, Math.max(...lineHeights))),
+    (a, i) =>
+      a.blocks || (singers !== 'overlap' && placings.slice(0, i).some((b) => collide(a, b, lineHeight))),
   )
   const apart = tracks.length > 1 && (singers === 'apart' || covers)
   const smooth = scrolling === 'smooth'

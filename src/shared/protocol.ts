@@ -65,9 +65,13 @@ export const BACKGROUND_FITS: readonly BackgroundFit[] = ['whole', 'fill', 'stre
 export type SungLinesMode = 'dim' | 'keep'
 export const SUNG_LINES_MODES: readonly SungLinesMode[] = ['dim', 'keep']
 
-/** Whether several singers share the screen, as in KaraFun, or get one part of it each. */
-export type SingersMode = 'together' | 'apart'
-export const SINGERS_MODES: readonly SingersMode[] = ['together', 'apart']
+/**
+ * Whether several singers share the screen or get one part of it each. `together`
+ * also gives them a part each in songs that would have them cover each other;
+ * `overlap` lets lyrics pass through each other, as in KaraFun.
+ */
+export type SingersMode = 'together' | 'overlap' | 'apart'
+export const SINGERS_MODES: readonly SingersMode[] = ['together', 'overlap', 'apart']
 
 /** How songs look. A look sets all of these at once: see `LOOKS`. */
 export interface Look {
