@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import SecondsField from './SecondsField.vue'
+import { REACH } from '../kfn/placement'
 import {
   MAX_BREAK_MS,
   MAX_LEAD_IN_MS,
@@ -10,6 +11,7 @@ import {
   type OutlineWidth,
   type ScrollingMode,
   type SessionSettings,
+  type SingersMode,
   type TextWeight,
 } from '../shared/protocol'
 
@@ -29,6 +31,7 @@ const OUTLINE_LABELS: Record<OutlineWidth, string> = {
 const WEIGHT_LABELS: Record<TextWeight, string> = { song: 'Follow the song', bold: 'Always bold' }
 const SCROLLING_LABELS: Record<ScrollingMode, string> = { smooth: 'Smooth', lines: 'Line by line' }
 const MOTION_LABELS: Record<MotionMode, string> = { song: 'Follow the song', up: 'Always scroll up' }
+const SINGERS_LABELS: Record<SingersMode, string> = { together: 'Together', apart: 'One part each' }
 const FIT_LABELS: Record<BackgroundFit, string> = { whole: 'Whole picture', fill: 'Fill screen' }
 /** Bumped to draw the controls afresh when a change was not sent, so they show the settings as they are. */
 const redraw = ref(0)
@@ -51,7 +54,12 @@ const highlight = setting('highlight')
 const outline = setting('outline')
 const textWeight = setting('textWeight')
 const scrolling = setting('scrolling')
+/** Smooth scrolling can't show lyrics as early as the room asks for. */
+const lateLyrics = computed(
+  () => scrolling.value === 'smooth' && (leadInMs.value <= 0 || leadInMs.value > REACH * 1000),
+)
 const motion = setting('motion')
+const singers = setting('singers')
 const backgroundFit = setting('backgroundFit')
 const breakMs = setting('breakMs')
 const breakAfterSkip = setting('breakAfterSkip')
@@ -80,6 +88,9 @@ const showQr = setting('showQr')
       Show lyrics before they are sung (0 = always)
       <SecondsField v-model="leadInMs" :max-ms="MAX_LEAD_IN_MS" :step-ms="500" />
     </label>
+    <p v-if="lateLyrics" class="settings-note">
+      With smooth scrolling, lines come in about 5 seconds ahead at most. Line by line can show them earlier.
+    </p>
     <label>
       Highlight
       <select v-model="highlight" class="input-compact">
@@ -111,6 +122,12 @@ const showQr = setting('showQr')
       </select>
     </label>
     <label>
+      Several singers
+      <select v-model="singers" class="input-compact">
+        <option v-for="(label, mode) in SINGERS_LABELS" :key="mode" :value="mode">{{ label }}</option>
+      </select>
+    </label>
+    <label>
       Background picture
       <select v-model="backgroundFit" class="input-compact">
         <option v-for="(label, fit) in FIT_LABELS" :key="fit" :value="fit">{{ label }}</option>
@@ -136,7 +153,8 @@ const showQr = setting('showQr')
   cursor: pointer;
 }
 
-.settings label + label {
+.settings label + label,
+.settings-note + label {
   margin-top: 0.6rem;
 }
 

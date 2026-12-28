@@ -19,6 +19,14 @@ export interface Animation {
 
 export type IniSection = Map<string, string>
 
+/** How the lines of a track move. */
+export interface Trajectory {
+  /** e.g. `PlainBottomToTop`, `Still`; empty if the song doesn't say. */
+  name: string
+  /** 1 is the usual speed. */
+  speed: number
+}
+
 export interface LyricsStyle {
   fontFamily: string
   fontSize: number
@@ -37,7 +45,7 @@ export interface LyricsStyle {
   aspectRatio: number
   alignment: 'left' | 'center' | 'right'
   /** How lines move, e.g. `PlainBottomToTop` (scroll up) or `Still`. */
-  trajectory: string
+  trajectory: Trajectory
   /** `IsFade`: lines fade in and out; otherwise they appear and disappear at once. */
   fade: boolean
 }
@@ -183,8 +191,17 @@ function numberedValues(section: IniSection, prefix: string): string[] {
   return out
 }
 
-/** `PlainBottomToTop*1.000000*…` → `PlainBottomToTop`. */
-export const trajectoryName = (value: string | undefined): string => (value ?? '').split('*')[0]!.trim()
+/** `Name*0.707107*…` → the name and its first number: 1 if there is none, and kept between 0.25 and `max`. */
+export function nameAndFactor(value = '', max: number): { name: string; factor: number } {
+  const [name = '', factor] = value.split('*')
+  return { name: name.trim(), factor: Math.min(max, Math.max(0.25, float(factor, 1) || 1)) }
+}
+
+/** `Trajectory`: `PlainBottomToTop*0.707107*…` moves at 0.7 of the usual speed. */
+export function parseTrajectory(value?: string): Trajectory {
+  const { name, factor } = nameAndFactor(value, 4)
+  return { name, speed: factor }
+}
 
 /** Outline level for files without a (known) `FrameType`, and the size of a `Shadow`'s offset. */
 export const DEFAULT_FRAME_WIDTH = 2
@@ -226,7 +243,7 @@ function parseStyle(s: IniSection): LyricsStyle {
     frameShadow: frame.shadow,
     aspectRatio: float(s.get('AspectRatio'), 1) || 1,
     alignment: align === 'left' || align === 'right' ? align : 'center',
-    trajectory: trajectoryName(s.get('Trajectory')),
+    trajectory: parseTrajectory(s.get('Trajectory')),
     fade: s.get('IsFade')?.trim() !== '0',
   }
 }

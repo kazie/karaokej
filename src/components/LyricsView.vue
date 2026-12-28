@@ -43,9 +43,10 @@ function lineWidthsInEm(timeline: Timeline, font: string): number[] {
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useValue, type Clock } from '../composables/useValue'
 import {
-  canvasTranslate,
   fontWeight,
   lineMotion,
+  LYRIC_STEP,
+  lyricsTranslate,
   NO_SEL_TEXT_EFFECT,
   pushAt,
   willChangeFor,
@@ -56,21 +57,20 @@ import { cssRgb, parseColor, type KfnRgba } from '../kfn/parseSongIni'
 import {
   focusLineIndex,
   linesOnPage,
-  lineWindows,
   placeOnPage,
-  scrollPath,
-  scrollPosition,
   shownAt,
+  spotPages,
   stillPages,
   sungFrom,
   syllableProgress,
   type TimedLine,
   type TimedSyllable,
 } from '../kfn/timeline'
+import { REACH, SCROLL_SPEED, scrollPosition, type TrackLayout } from '../kfn/placement'
 import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode, TextWeight } from '../shared/protocol'
 
 /**
- * Scrolling lyrics for one track. Sizes use container query units, so the
+ * Lyrics of one track, moving in the column that {@link LyricsStage} lays out. Sizes use container query units, so the
  * nearest `container-type: size` ancestor (the player stage) defines the scale.
  */
 const props = withDefaults(
@@ -82,13 +82,15 @@ const props = withDefaults(
      * Font height in % of the stage height per KaraFun font point. On narrow
      * (portrait) stages the width limits the size instead.
      */
-    fontScale?: number
-    /** Fewer lines around the one in focus, for sharing the stage with other tracks. */
+    fontScale: number
+    /** Where its lines are and when they show, from {@link LyricsStage}. */
+    layout: TrackLayout
+    /** This track has a part of the screen to itself; otherwise it shares the screen, and is where the song places it. */
+    apart?: boolean
+    /** Fewer lines around the one in focus. */
     compact?: boolean
     /** Bounce a ball over the syllables of the line being sung. */
     ball?: boolean
-    /** Show a verse this long (ms) before it is sung; 0 shows the lyrics all the time. */
-    leadInMs?: number
     /** Fill the sung color in with a smooth wipe, or a whole syllable at a time. */
     highlight?: HighlightMode
     /** Outline thickness, relative to the song's own `FrameType`. */
@@ -101,10 +103,9 @@ const props = withDefaults(
     motion?: MotionMode
   }>(),
   {
-    fontScale: 0.3,
+    apart: false,
     compact: false,
     ball: false,
-    leadInMs: 0,
     highlight: 'wipe',
     outline: 'normal',
     textWeight: 'song',
@@ -113,15 +114,19 @@ const props = withDefaults(
   },
 )
 
-/** Lines shown before and after the one in focus, where the focus line sits (% of height), and lines per `Still` page. */
-const LAYOUT = {
-  normal: { before: 2, after: 3, anchor: 45, page: 4 },
-  compact: { before: 1, after: 1, anchor: 30, page: 2 },
+/** Lines shown before and after the one in focus when they move line by line, and lines per `Still` page. */
+const EXTENT = {
+  normal: { before: 2, after: 3, page: 4 },
+  compact: { before: 1, after: 1, page: 2 },
 }
-/** Share of the stage width a line may take before it is shrunk. */
-const MAX_LINE_WIDTH_CQW = 92
+/** The middle of the lyrics, in % from the top: a little above that of the screen, as in KaraFun. */
+const ANCHOR = 47
+/** Room (% of the width) kept free at the sides of the screen. Lines that would need it are shrunk. */
+const SIDE = 4
+/** The least width (%) a line gets, also when the song moves it towards the side. */
+const MIN_WIDTH = 20
 
-const layout = computed(() => (props.compact ? LAYOUT.compact : LAYOUT.normal))
+const extent = computed(() => (props.compact ? EXTENT.compact : EXTENT.normal))
 const lines = computed(() => props.track.timeline.lines)
 const style = computed(() => props.track.style)
 
@@ -140,45 +145,68 @@ const lineWidthsEm = computed(() => {
 const focusIndex = computed(() => focusLineIndex(props.track.timeline, props.clock()))
 const focusLine = computed(() => lines.value[focusIndex.value])
 
-/** When each line is on screen, so lyrics don't sit there through long pauses. */
-const windows = computed(() => lineWindows(props.track.timeline, props.leadInMs))
-const shown = (line: TimedLine) => shownAt(windows.value[line.index]!, props.clock())
+const shown = (line: TimedLine) => shownAt(props.layout.windows[line.index]!, props.clock())
 
+const offsetX = useValue(() => props.track.effects.offsetX, props.clock)
+const offsetY = useValue(() => props.track.effects.offsetY, props.clock)
 const trajectory = useValue(() => props.track.effects.trajectory, props.clock)
 /** How lines move; songs may switch it mid-song. */
 const lineMove = computed(() => lineMotion(trajectory.value, props.motion))
 
 /** The pages of `Still` lyrics. */
-const pages = computed(() => stillPages(props.track.timeline, layout.value.page))
+const pages = computed(() =>
+  props.layout.spot ? spotPages(props.track.timeline) : stillPages(props.track.timeline, extent.value.page),
+)
 const focusSung = computed(() => !!focusLine.value && lineState(focusLine.value) !== 'future')
 
-/** Indices of the lines on screen: a page of `Still` lyrics, or the lines around the focus line. */
-const onScreen = computed(() => {
-  if (lineMove.value === 'still') return linesOnPage(pages.value, focusIndex.value, focusSung.value)
-  const { before, after } = layout.value
-  return Array.from({ length: before + 1 + after }, (_, n) => focusIndex.value - before + n)
+const isStill = computed(() => lineMove.value === 'still')
+/** Whether lines glide all the time. */
+const glides = computed(() => !isStill.value && props.scrolling === 'smooth')
+/** Whether places are in seconds of scrolling, as in the shared column, and not in rows. */
+const inSeconds = computed(() => !isStill.value && props.layout.unit === 'seconds')
+
+/** The place in the middle; `Still` pages are centred themselves. */
+const middle = computed(() => (isStill.value ? 0 : scrollPosition(props.layout.path, props.clock())))
+
+/** How far from the middle a line can be and still be on screen. */
+const reach = computed(() => {
+  if (inSeconds.value) return { before: REACH, after: REACH }
+  // Gliding rows are up to half a line off.
+  const extra = glides.value ? 0.5 : 0
+  return { before: extent.value.before + extra, after: extent.value.after + extra }
 })
 
-const path = computed(() => scrollPath(props.track.timeline))
-/** The line position the scroller centres on the anchor. */
-const centre = computed(() => {
-  if (lineMove.value === 'still') return 0
-  return props.scrolling === 'smooth' ? scrollPosition(path.value, props.clock()) : focusIndex.value
-})
+/** Whether `line` is within reach of the middle, or at most `extra` further away. */
+function near(line: TimedLine, extra = 0): boolean {
+  const away = props.layout.places[line.index]! - middle.value
+  return away >= -reach.value.before - extra && away <= reach.value.after + extra
+}
 
-/** Where `line` sits: scrolling lines in their order, `Still` ones on their page. */
+/** The `Still` lines on screen. */
+const pageLines = computed(() => linesOnPage(pages.value, focusIndex.value, focusSung.value))
+
+/** Where `line` sits: scrolling lines in their column, `Still` ones on their page. */
 function place(line: TimedLine): number {
-  const page = lineMove.value === 'still' && pages.value.find((p) => line.index <= p.end)
-  return page ? placeOnPage(page, line.index) : line.index
+  if (!isStill.value) return props.layout.places[line.index]!
+  const page = pages.value.find((p) => line.index <= p.end)
+  return page ? placeOnPage(page, line.index) : 0
 }
 
 /** The lines to render: those on screen, plus invisible ones next to them that can fade in or out. */
-const windowLines = computed(() => {
-  const first = onScreen.value[0]
-  const last = onScreen.value.at(-1)
+function linesToDraw(): TimedLine[] {
+  if (!isStill.value)
+    return lines.value.filter((l) => l.syllables.length && (near(l, 1) || lineState(l) === 'current'))
+  const first = pageLines.value[0]
+  const last = pageLines.value.at(-1)
   if (first === undefined || last === undefined) return []
-  const extra = lineMove.value === 'still' ? layout.value.page : 1
-  return lines.value.slice(Math.max(0, first - extra), last + extra + 1)
+  const { page } = extent.value
+  return lines.value.slice(Math.max(0, first - page), last + page + 1)
+}
+
+/** The same array while the lines are the same: a singer with none on screen isn't drawn in every frame. */
+const windowLines = computed<TimedLine[]>((previous) => {
+  const next = linesToDraw()
+  return previous?.length === next.length && next.every((l, i) => l === previous[i]) ? previous : next
 })
 
 /** Outline thickness per KaraFun `FrameN` level. */
@@ -210,18 +238,59 @@ const activeColor = useValue(() => e().activeColor, props.clock)
 const inactiveColor = useValue(() => e().inactiveColor, props.clock)
 const frameColor = useValue(() => e().frameColor, props.clock)
 const inactiveFrameColor = useValue(() => e().inactiveFrameColor, props.clock)
-const offsetX = useValue(() => e().offsetX, props.clock)
-const offsetY = useValue(() => e().offsetY, props.clock)
 const selEffect = useValue(() => e().selText, props.clock)
 
 const willChange = computed(() => willChangeFor(props.clock(), e().offsetX, e().offsetY))
+
+/** A font size in KaraFun points, for this stage. */
+const cssSize = (points: number) =>
+  `min(${points * props.fontScale}cqh, ${points * props.fontScale * 1.1}cqw)`
+
+/** Height of a line of this font size. */
+const lineHeight = (points: number) => `calc(1.5 * ${cssSize(points)})`
+
+/**
+ * Where the lyrics are. Sharing the screen, they are where the song places
+ * them, and aligned to the middle: two singers can then have a side each. In a
+ * band of their own they are aligned to the sides, and not moved out of it.
+ */
+const position = computed(() => {
+  const { alignment, aspectRatio } = style.value
+  const free = 100 - 2 * SIDE
+  if (props.apart)
+    return {
+      '--anchor': '50%',
+      '--left': `${SIDE}%`,
+      '--right': `${SIDE}%`,
+      '--width': free,
+    }
+  const moved = offsetX.value * LYRIC_STEP.x
+  const width = { left: free / 2 - moved, center: free - 2 * Math.abs(moved), right: free / 2 + moved }
+  const allowed = Math.max(MIN_WIDTH, width[alignment])
+  // As wide as the widest text before it is stretched, which would otherwise stick out on the wrong side.
+  const box = allowed / Math.min(1, aspectRatio)
+  const side = 50 - (alignment === 'center' ? box / 2 : box)
+  return {
+    '--anchor': `${ANCHOR}%`,
+    '--left': alignment === 'left' ? '50%' : `${side}%`,
+    '--right': alignment === 'right' ? '50%' : `${side}%`,
+    '--width': allowed,
+    transform: lyricsTranslate(offsetX.value, props.layout.raised ? offsetY.value : 0),
+    // The lyrics can be anywhere on the screen, not only where this element is moved to.
+    overflow: 'visible',
+    willChange: willChange.value,
+  }
+})
 
 const rootStyle = computed(() => {
   const sung = layerPaint(activeColor.value, frameColor.value)
   const unsung = layerPaint(inactiveColor.value, inactiveFrameColor.value)
   return {
     ...font.value,
-    '--font-size': `min(${style.value.fontSize * props.fontScale}cqh, ${style.value.fontSize * props.fontScale * 1.1}cqw)`,
+    '--align': style.value.alignment,
+    '--font-size': cssSize(style.value.fontSize),
+    '--line-height': lineHeight(style.value.fontSize),
+    '--step': inSeconds.value ? `${SCROLL_SPEED}cqh` : lineHeight(props.layout.rowSize),
     '--active': activeColor.value,
     '--frame': frameColor.value,
     '--sung-text': sung.text,
@@ -232,11 +301,8 @@ const rootStyle = computed(() => {
     '--unsung-opacity': unsung.opacity,
     '--outline': `${style.value.frameWidth * OUTLINE_EM_PER_LEVEL * OUTLINE_SCALE[props.outline]}em`,
     '--sel-intensity': selEffect.value.intensity,
-    '--align': style.value.alignment,
     '--aspect': style.value.aspectRatio,
-    '--anchor': `${layout.value.anchor}%`,
-    transform: canvasTranslate(offsetX.value, offsetY.value),
-    willChange: willChange.value,
+    ...position.value,
   }
 })
 
@@ -283,8 +349,12 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   document.fonts?.removeEventListener('loadingdone', remeasure)
 })
+/** A line can come into focus long before it is drawn, and is measured once it is. */
+const focusDrawn = computed(() => !!focusLine.value && windowLines.value.includes(focusLine.value))
 // Right after the DOM update, before the browser paints the new line.
-watch([focusLine, () => props.fontScale, font], measure, { flush: 'post' })
+watch([focusLine, focusDrawn, () => props.fontScale, () => position.value['--width'], font], measure, {
+  flush: 'post',
+})
 
 /**
  * Front edge of the color wipe on the line being sung. It travels from
@@ -408,7 +478,10 @@ function sylStyle(layer: string, line: TimedLine, si: number) {
 }
 
 function visible(line: TimedLine): boolean {
-  return onScreen.value.includes(line.index) && shown(line)
+  if (!shown(line)) return false
+  if (!isStill.value) return near(line) || lineState(line) === 'current'
+  // In a spot, lines only show in turn.
+  return props.layout.spot || pageLines.value.includes(line.index)
 }
 
 function lineState(line: TimedLine): 'past' | 'current' | 'future' {
@@ -445,10 +518,14 @@ function sungUntil(line: TimedLine): string {
   <div
     ref="root"
     class="lyrics"
-    :class="[`motion-${lineMove}`, scrolling, { pushes, shadow: style.frameShadow, 'no-fade': !style.fade }]"
+    :class="[`motion-${lineMove}`, { glides, pushes, shadow: style.frameShadow, 'no-fade': !style.fade }]"
     :style="rootStyle"
   >
-    <div class="scroller" :style="{ '--focus': centre }">
+    <div
+      v-if="windowLines.length"
+      class="scroller"
+      :style="{ transform: `translateY(calc(${-middle} * var(--step) * var(--dir)))` }"
+    >
       <p
         v-for="line in windowLines"
         :key="line.index"
@@ -457,8 +534,9 @@ function sungUntil(line: TimedLine): string {
         :class="[lineState(line), { hidden: !visible(line) }]"
         :style="{
           '--place': place(line),
+          '--index': line.index,
           '--sung-until': sungUntil(line),
-          '--fit': `${MAX_LINE_WIDTH_CQW / Math.max((lineWidthsEm[line.index] ?? 1) * style.aspectRatio, 0.01)}cqw`,
+          '--fit': `calc(var(--width) * 1cqw / ${Math.max((lineWidthsEm[line.index] ?? 1) * style.aspectRatio, 0.01)})`,
         }"
       >
         <!-- Stretched as the song asks; measurements, the wipe and the ball are all inside, so they stretch along. -->
@@ -509,14 +587,12 @@ function sungUntil(line: TimedLine): string {
 }
 
 .scroller {
-  --line-height: calc(var(--font-size) * 1.5);
   position: absolute;
-  inset-inline: 4%;
-  top: var(--anchor);
+  inset-inline: var(--left) var(--right);
+  top: calc(var(--anchor) - var(--line-height) / 2);
   font-size: var(--font-size);
   line-height: var(--line-height);
   text-align: var(--align);
-  transform: translateY(calc(var(--focus) * var(--line-height) * -1 * var(--dir)));
   transition: transform 0.4s ease-out;
 }
 
@@ -532,7 +608,7 @@ function sungUntil(line: TimedLine): string {
 }
 
 /* The position itself moves every frame. On a layer of its own, text can sit between two pixels, so it glides evenly. */
-.smooth .scroller {
+.glides .scroller {
   transition: none;
   will-change: transform;
 }
@@ -551,7 +627,7 @@ function sungUntil(line: TimedLine): string {
 .line {
   position: absolute;
   inset-inline: 0;
-  top: calc(var(--place) * var(--line-height) * var(--dir));
+  top: calc(var(--place) * var(--step) * var(--dir));
   margin: 0;
   height: var(--line-height);
   /* Shrink lines that would be wider than the stage allows. */
@@ -562,7 +638,7 @@ function sungUntil(line: TimedLine): string {
 
 /* Each line goes over the one below, where its pushed syllables land. */
 .pushes .line {
-  z-index: calc(-1 * var(--place) * var(--dir));
+  z-index: calc(-1 * var(--index) * var(--dir));
 }
 
 .line.past {

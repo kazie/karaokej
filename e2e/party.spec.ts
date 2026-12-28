@@ -1,7 +1,7 @@
 import { devices, expect, test, type Browser } from '@playwright/test'
 
-/** A room with a screen, and a phone that has queued the demo song. `errors` collects both pages' errors. */
-async function startParty(browser: Browser) {
+/** A room with a screen, and a phone that has queued `song`. `errors` collects both pages' errors. */
+async function startParty(browser: Browser, song = 'Demo Song') {
   const screen = await (await browser.newContext()).newPage()
   const phone = await (await browser.newContext(devices['Pixel 7'])).newPage()
   const errors: Error[] = []
@@ -16,7 +16,7 @@ async function startParty(browser: Browser) {
 
   await phone.goto(room)
   await phone.getByRole('link', { name: 'A remote' }).click()
-  await phone.getByRole('button', { name: 'Demo Song' }).click()
+  await phone.getByRole('button', { name: song }).click()
   await phone.getByRole('button', { name: 'Add to queue' }).click()
   return { screen, phone, errors }
 }
@@ -67,6 +67,18 @@ test('lyrics glide, or move line by line when a phone asks for it', async ({ bro
   await phone.getByRole('button', { name: 'Settings' }).click()
   await phone.getByLabel('Scrolling').selectOption('Line by line')
   await expect.poll(gliding).toBe(false)
+
+  expect(errors).toEqual([])
+})
+
+test('a line is colored while it is sung, also the first one after a long intro', async ({ browser }) => {
+  const { screen, errors } = await startParty(browser, 'Duet Demo')
+  const first = screen.locator('.line', { hasText: 'Singer one sings the first verse' })
+  await expect(first).toContainClass('current', { timeout: 15_000 })
+  await expect(first.locator('.ball')).toBeVisible()
+  await expect
+    .poll(() => first.evaluate((el) => el.style.getPropertyValue('--sung-until')))
+    .toMatch(/^\d.*px$/)
 
   expect(errors).toEqual([])
 })

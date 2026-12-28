@@ -15,6 +15,7 @@ import type {
   OutlineWidth,
   PlaybackRequest,
   ScrollingMode,
+  SingersMode,
   TextWeight,
 } from '../shared/protocol'
 import { errorMessage, isAbortError } from '../shared/errors'
@@ -38,6 +39,7 @@ const props = withDefaults(
     textWeight?: TextWeight
     scrolling?: ScrollingMode
     motion?: MotionMode
+    singers?: SingersMode
     backgroundFit?: BackgroundFit
     /** Show the native audio controls (for stories and local testing). */
     controls?: boolean
@@ -54,6 +56,7 @@ const props = withDefaults(
     textWeight: 'song',
     scrolling: 'smooth',
     motion: 'song',
+    singers: 'together',
     backgroundFit: 'whole',
     controls: false,
   },
@@ -252,7 +255,7 @@ defineExpose({ play })
         :playing="audioPlaying"
         :playback-rate="playbackRate"
       />
-      <!-- Several lyric tracks (duets, backing vocals) each get their own band. -->
+      <!-- A song can have several lyric tracks (duets, backing vocals). -->
       <LyricsStage
         :tracks="song.lyrics"
         :clock="clock"
@@ -263,6 +266,7 @@ defineExpose({ play })
         :text-weight="textWeight"
         :scrolling="scrolling"
         :motion="motion"
+        :singers="singers"
       />
       <InterludeOverlay :gap="gap" :clock="clock" :color="sungColor" />
     </div>

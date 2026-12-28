@@ -28,6 +28,7 @@ describe('parseSettings', () => {
       scrolling: 'backwards',
       motion: 'down',
       textWeight: 'thin',
+      singers: 'choir',
       removedSetting: true,
     }
     expect(parseSettings(stored)).toEqual({ ...DEFAULT_SETTINGS, leadInMs: 2000 })
