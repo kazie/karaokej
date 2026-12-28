@@ -27,6 +27,7 @@ describe('parseSettings', () => {
       backgroundFit: 'stretch',
       scrolling: 'backwards',
       motion: 'down',
+      textWeight: 'thin',
       removedSetting: true,
     }
     expect(parseSettings(stored)).toEqual({ ...DEFAULT_SETTINGS, leadInMs: 2000 })

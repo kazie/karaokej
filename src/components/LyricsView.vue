@@ -12,8 +12,8 @@ let widthCache = new WeakMap<Timeline, Map<string, number[]>>()
 const fontLoads = ref(0)
 let watchingFonts = false
 
-/** Each line's width in em, in bold `family`. Reactive to font loads when called from a computed. */
-function lineWidthsInEm(timeline: Timeline, family: string): number[] {
+/** Each line's width in em, in `font` (CSS, at 100px). Reactive to font loads when called from a computed. */
+function lineWidthsInEm(timeline: Timeline, font: string): number[] {
   void fontLoads.value
   if (!watchingFonts) {
     watchingFonts = true
@@ -24,16 +24,16 @@ function lineWidthsInEm(timeline: Timeline, family: string): number[] {
   }
   const byFont = widthCache.get(timeline) ?? new Map<string, number[]>()
   widthCache.set(timeline, byFont)
-  let widths = byFont.get(family)
+  let widths = byFont.get(font)
   if (!widths) {
     canvas ??= document.createElement('canvas').getContext('2d')
     widths = timeline.lines.map((line) => {
       const text = line.syllables.map((s) => s.text).join('')
       if (!canvas) return text.length * 0.6
-      canvas.font = `bold 100px '${family}', Arial, sans-serif`
+      canvas.font = font
       return canvas.measureText(text).width / 100
     })
-    byFont.set(family, widths)
+    byFont.set(font, widths)
   }
   return widths
 }
@@ -42,7 +42,14 @@ function lineWidthsInEm(timeline: Timeline, family: string): number[] {
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useValue, type Clock } from '../composables/useValue'
-import { canvasTranslate, lineMotion, NO_SEL_TEXT_EFFECT, pushAt, willChangeFor } from '../kfn/effects'
+import {
+  canvasTranslate,
+  fontWeight,
+  lineMotion,
+  NO_SEL_TEXT_EFFECT,
+  pushAt,
+  willChangeFor,
+} from '../kfn/effects'
 import { ballAt, wipeFront } from '../kfn/wipe'
 import type { LyricsTrack } from '../kfn/song'
 import { cssRgb, parseColor, type KfnRgba } from '../kfn/parseSongIni'
@@ -60,7 +67,7 @@ import {
   type TimedLine,
   type TimedSyllable,
 } from '../kfn/timeline'
-import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode } from '../shared/protocol'
+import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode, TextWeight } from '../shared/protocol'
 
 /**
  * Scrolling lyrics for one track. Sizes use container query units, so the
@@ -86,6 +93,8 @@ const props = withDefaults(
     highlight?: HighlightMode
     /** Outline thickness, relative to the song's own `FrameType`. */
     outline?: OutlineWidth
+    /** Whether the song decides if the text is bold, or it always is. */
+    textWeight?: TextWeight
     /** Glide all the time, or move a whole line at a time. */
     scrolling?: ScrollingMode
     /** Whether the song decides which way lyrics move, or they always scroll up. */
@@ -98,6 +107,7 @@ const props = withDefaults(
     leadInMs: 0,
     highlight: 'wipe',
     outline: 'normal',
+    textWeight: 'song',
     scrolling: 'smooth',
     motion: 'song',
   },
@@ -115,8 +125,17 @@ const layout = computed(() => (props.compact ? LAYOUT.compact : LAYOUT.normal))
 const lines = computed(() => props.track.timeline.lines)
 const style = computed(() => props.track.style)
 
-/** Each line's width in em, measured once per track in the song's own font. */
-const lineWidthsEm = computed(() => lineWidthsInEm(props.track.timeline, style.value.fontFamily))
+const font = computed(() => ({
+  fontFamily: `'${style.value.fontFamily}', Arial, sans-serif`,
+  fontWeight: fontWeight(style.value, props.textWeight),
+  fontStyle: style.value.italic ? 'italic' : 'normal',
+}))
+
+/** Each line's width in em, in the font it is drawn in. */
+const lineWidthsEm = computed(() => {
+  const { fontStyle, fontWeight, fontFamily } = font.value
+  return lineWidthsInEm(props.track.timeline, `${fontStyle} ${fontWeight} 100px ${fontFamily}`)
+})
 
 const focusIndex = computed(() => focusLineIndex(props.track.timeline, props.clock()))
 const focusLine = computed(() => lines.value[focusIndex.value])
@@ -201,7 +220,7 @@ const rootStyle = computed(() => {
   const sung = layerPaint(activeColor.value, frameColor.value)
   const unsung = layerPaint(inactiveColor.value, inactiveFrameColor.value)
   return {
-    '--font-family': `'${style.value.fontFamily}', Arial, sans-serif`,
+    ...font.value,
     '--font-size': `min(${style.value.fontSize * props.fontScale}cqh, ${style.value.fontSize * props.fontScale * 1.1}cqw)`,
     '--active': activeColor.value,
     '--frame': frameColor.value,
@@ -265,7 +284,7 @@ onBeforeUnmount(() => {
   document.fonts?.removeEventListener('loadingdone', remeasure)
 })
 // Right after the DOM update, before the browser paints the new line.
-watch([focusLine, () => props.fontScale, style], measure, { flush: 'post' })
+watch([focusLine, () => props.fontScale, font], measure, { flush: 'post' })
 
 /**
  * Front edge of the color wipe on the line being sung. It travels from
@@ -319,10 +338,52 @@ const ballTransform = computed(() => {
   return `translate(calc(${ball.x}px + ${x}em), ${y - ball.lift * 0.55}em) scaleX(${1 / style.value.aspectRatio})`
 })
 
-/** Cuts a syllable's outline or shadow off at the left or right edge of its text only. */
-const CUT = {
-  left: 'inset(calc(-1 * var(--bleed)) calc(-1 * var(--bleed)) calc(-1 * var(--bleed)) calc(-1 * var(--shift, 0em)))',
-  right: 'inset(calc(-1 * var(--bleed)) var(--shift, 0em) calc(-1 * var(--bleed)) calc(-1 * var(--bleed)))',
+/** Just past either end of a line or syllable, with room for outlines (`--bleed`). */
+const BEFORE = 'calc(-1 * var(--bleed))'
+const AFTER = 'calc(100% + var(--bleed))'
+
+/** How far italic letters lean, per em of height: 12 degrees. */
+const LEAN = 0.21
+
+/**
+ * CSS `clip-path` for the part of a line or syllable to the left or right of
+ * `x`. In italics the cut leans with the letters, around their baseline.
+ */
+function cutAt(x: string, italic: boolean) {
+  if (!italic)
+    return {
+      left: `inset(${BEFORE} calc(100% - ${x}) ${BEFORE} ${BEFORE})`,
+      right: `inset(${BEFORE} ${BEFORE} ${BEFORE} ${x})`,
+    }
+  const baseline = '(var(--line-height) / 2 + 0.35em)'
+  const top = `calc(${x} + ${LEAN} * (var(--bleed) + ${baseline})) ${BEFORE}`
+  const bottom = `calc(${x} - ${LEAN} * (var(--line-height) + var(--bleed) - ${baseline})) ${AFTER}`
+  return {
+    left: `polygon(${BEFORE} ${BEFORE}, ${top}, ${bottom}, ${BEFORE} ${AFTER})`,
+    right: `polygon(${top}, ${AFTER} ${BEFORE}, ${AFTER} ${AFTER}, ${bottom})`,
+  }
+}
+
+/** The styles that cut text. A syllable's shadow is a shifted copy, so its cuts shift back by `--shift`. */
+const cuts = computed(() => {
+  const { italic } = style.value
+  const wipe = cutAt('var(--sung-until)', italic)
+  return {
+    sung: `clip-path: ${wipe.left}`,
+    unsung: `clip-path: ${wipe.right}`,
+    syllableStart: `clip-path: ${cutAt('calc(0% - var(--shift, 0em))', italic).right}`,
+    syllableEnd: `clip-path: ${cutAt('calc(100% - var(--shift, 0em))', italic).left}`,
+  }
+})
+
+/**
+ * The unsung layer shows right of the wipe, and the sung layer left of it.
+ * Pushed syllables have no wipe: see {@link sylStyle}. A string, as Vue writes
+ * those only when they change, and objects in every frame.
+ */
+function layerStyle(layer: string) {
+  if (pushes.value) return undefined
+  return layer === 'fill' ? cuts.value.sung : cuts.value.unsung
 }
 
 /**
@@ -342,7 +403,8 @@ function sylStyle(layer: string, line: TimedLine, si: number) {
   const neighbour = line.syllables[sung ? si + 1 : si - 1]
   if (!neighbour) return undefined
   const meets = isSung(line, neighbour) !== sung && !pushOf(line, neighbour)
-  return meets ? { clipPath: sung ? CUT.right : CUT.left } : undefined
+  if (!meets) return undefined
+  return sung ? cuts.value.syllableEnd : cuts.value.syllableStart
 }
 
 function visible(line: TimedLine): boolean {
@@ -356,10 +418,6 @@ function lineState(line: TimedLine): 'past' | 'current' | 'future' {
   return 'future'
 }
 
-/** Past either end of a line, by the room the layers' clip-paths leave (`--bleed`). */
-const ALL_SUNG = 'calc(100% + var(--bleed))'
-const NONE_SUNG = 'calc(-1 * var(--bleed))'
-
 /** The outline copy under the text, unless the song has no outline (or shadow) at all. */
 const copies = computed(() =>
   style.value.frameWidth > 0 || style.value.frameShadow ? ['stroke', 'text'] : ['text'],
@@ -372,14 +430,14 @@ const copies = computed(() =>
  */
 function sungUntil(line: TimedLine): string {
   const state = lineState(line)
-  if (state !== 'current') return state === 'past' ? ALL_SUNG : NONE_SUNG
-  if (line.index !== focusIndex.value || !edges.value) return NONE_SUNG
+  if (state !== 'current') return state === 'past' ? AFTER : BEFORE
+  if (line.index !== focusIndex.value || !edges.value) return BEFORE
   if (props.highlight === 'instant') {
     const started = line.syllables.filter((s) => props.clock() >= s.start).length
-    if (started === 0) return NONE_SUNG
-    return started === line.syllables.length ? ALL_SUNG : `${edges.value[started]}px`
+    if (started === 0) return BEFORE
+    return started === line.syllables.length ? AFTER : `${edges.value[started]}px`
   }
-  return front.value === null ? NONE_SUNG : `${front.value}px`
+  return front.value === null ? BEFORE : `${front.value}px`
 }
 </script>
 
@@ -411,6 +469,7 @@ function sungUntil(line: TimedLine): string {
             :key="layer"
             class="layer"
             :class="layer"
+            :style="layerStyle(layer)"
             :aria-hidden="layer === 'fill' || undefined"
           >
             <span
@@ -454,9 +513,7 @@ function sungUntil(line: TimedLine): string {
   position: absolute;
   inset-inline: 4%;
   top: var(--anchor);
-  font-family: var(--font-family);
   font-size: var(--font-size);
-  font-weight: bold;
   line-height: var(--line-height);
   text-align: var(--align);
   transform: translateY(calc(var(--focus) * var(--line-height) * -1 * var(--dir)));
@@ -550,7 +607,7 @@ function sungUntil(line: TimedLine): string {
 }
 
 /*
- * The unsung layer shows right of the wipe and the sung layer left of it.
+ * The sung and unsung layers meet at the wipe: see `layerStyle`.
  * Each is faded as a whole, so translucent colors show the background.
  */
 .base {
@@ -558,21 +615,12 @@ function sungUntil(line: TimedLine): string {
   --text: var(--unsung-text);
   --stroke: var(--unsung-frame);
   opacity: var(--unsung-opacity);
-  clip-path: inset(calc(-1 * var(--bleed)) calc(-1 * var(--bleed)) calc(-1 * var(--bleed)) var(--sung-until));
 }
 
 .fill {
   --text: var(--sung-text);
   --stroke: var(--sung-frame);
   opacity: var(--sung-opacity);
-  clip-path: inset(
-    calc(-1 * var(--bleed)) calc(100% - var(--sung-until)) calc(-1 * var(--bleed)) calc(-1 * var(--bleed))
-  );
-}
-
-/* Syllables change layer as a whole, so there is no wipe, and it would cut pushed ones: see `sylStyle`. */
-.pushes .layer {
-  clip-path: none;
 }
 
 .copy {

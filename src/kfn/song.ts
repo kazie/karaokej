@@ -12,7 +12,6 @@ import {
 } from './effects'
 import { findEntry, KfnEntryType, type KfnEntry, type KfnFile } from './parseKfn'
 import {
-  DEFAULT_FONT_SIZE,
   float,
   kfnColor,
   parseSongIni,
@@ -46,12 +45,6 @@ export interface LyricsTrack {
   /** Who sings this track, e.g. `Dejiko`; empty when not named. */
   caption: string
 }
-
-/**
- * Largest believable KaraFun font size. Some files have backing-vocal tracks
- * at sizes like 530 that would fill the screen many times over.
- */
-const MAX_FONT_SIZE = 100
 
 /** A background picture and how it comes in when it replaces the previous one. */
 export interface BackdropPicture {
@@ -210,16 +203,12 @@ export function loadSong(kfn: KfnFile): KaraokeSong {
   const lyricEffects = ini.effects.filter(
     (e): e is Extract<Effect, { kind: 'lyrics' }> => e.kind === 'lyrics' && e.enabled,
   )
-  // Oversized tracks take the size of the song's other lyrics.
-  const normalSize =
-    lyricEffects.map((e) => e.style.fontSize).find((size) => size <= MAX_FONT_SIZE) ?? DEFAULT_FONT_SIZE
   const lyrics = lyricEffects.flatMap((e): LyricsTrack[] => {
     const timeline = buildTimeline(e, shift)
     warnings.push(...timeline.warnings.map((w) => `${e.section}: ${w}`))
     // A track that is never sung would only take screen space from the others.
     if (!timeline.lines.some((l) => l.syllables.length)) return []
-    const style = e.style.fontSize > MAX_FONT_SIZE ? { ...e.style, fontSize: normalSize } : e.style
-    return [{ style, timeline, effects: lyricsEffects(e, shift), caption: e.caption }]
+    return [{ style: e.style, timeline, effects: lyricsEffects(e, shift), caption: e.caption }]
   })
 
   return {

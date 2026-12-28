@@ -1,6 +1,14 @@
 import { curveFor, type Curve } from './curves'
-import { cssRgb, float, kfnColor, parseColor, type AnimAction, type Animation } from './parseSongIni'
-import type { MotionMode } from '../shared/protocol'
+import {
+  cssRgb,
+  float,
+  kfnColor,
+  parseColor,
+  type AnimAction,
+  type Animation,
+  type LyricsStyle,
+} from './parseSongIni'
+import type { MotionMode, TextWeight } from '../shared/protocol'
 
 /** A value that holds from `startMs` until the next keyframe, after changing to it for `transitionMs`. */
 export interface Keyframe<T> {
@@ -233,3 +241,12 @@ export function pushAt(sinceMs: number, intensity: number): Push | undefined {
   const push = Math.sin((Math.PI * sinceMs) / PUSH_MS) * intensity
   return { x: 0.5 * push, y: 0.65 * push, scale: 1 - 0.06 * push }
 }
+
+/** Fonts that are heavy by themselves: where one isn't installed, the text falls back to bold Arial, not regular. */
+const HEAVY_FONT = /\b(black|impact)\b/i
+
+/** CSS `font-weight` of lyrics; the room's setting can make all of them bold. */
+export const fontWeight = (
+  { bold, fontFamily }: Pick<LyricsStyle, 'bold' | 'fontFamily'>,
+  mode: TextWeight,
+): 'bold' | 'normal' => (bold || mode === 'bold' || HEAVY_FONT.test(fontFamily) ? 'bold' : 'normal')

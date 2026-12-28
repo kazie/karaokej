@@ -4,6 +4,7 @@ import {
   DEFAULT_FRAME_WIDTH,
   cssRgb,
   frameType,
+  parseFont,
   parseColor,
   kfnColor,
   parseAnimation,
@@ -78,6 +79,15 @@ describe('parseSongIni', () => {
       trajectory: 'PlainBottomToTop',
       activeColor: 'rgb(31 106 182)',
     })
+  })
+
+  it('reads the size and the style from Font', () => {
+    expect(parseFont('Arial*18')).toMatchObject({ fontSize: 18, bold: false, italic: false })
+    expect(parseFont('Arial*274')).toMatchObject({ fontSize: 18, bold: true, italic: false })
+    expect(parseFont('Arial*530')).toMatchObject({ fontSize: 18, bold: false, italic: true })
+    expect(parseFont('Arial*788')).toMatchObject({ fontSize: 20, bold: true, italic: true })
+    expect(parseFont('Arial')).toMatchObject({ fontSize: 18, bold: false, italic: false })
+    expect(parseFont('Arial*512')).toMatchObject({ fontSize: 18, italic: true })
   })
 
   it('reads the outline thickness and shadow from FrameType', () => {

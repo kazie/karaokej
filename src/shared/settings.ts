@@ -6,6 +6,7 @@ import {
   MOTION_MODES,
   OUTLINE_WIDTHS,
   SCROLLING_MODES,
+  TEXT_WEIGHTS,
   type SessionSettings,
 } from './protocol'
 
@@ -14,6 +15,7 @@ export const DEFAULT_SETTINGS: SessionSettings = {
   leadInMs: 3000,
   highlight: 'wipe',
   outline: 'normal',
+  textWeight: 'song',
   scrolling: 'smooth',
   motion: 'song',
   backgroundFit: 'whole',
@@ -38,6 +40,7 @@ const FIELDS: { [K in keyof SessionSettings]: (v: unknown) => SessionSettings[K]
   leadInMs: msUpTo(MAX_LEAD_IN_MS),
   highlight: oneOf(HIGHLIGHT_MODES),
   outline: oneOf(OUTLINE_WIDTHS),
+  textWeight: oneOf(TEXT_WEIGHTS),
   scrolling: oneOf(SCROLLING_MODES),
   motion: oneOf(MOTION_MODES),
   backgroundFit: oneOf(BACKGROUND_FITS),

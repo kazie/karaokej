@@ -5,7 +5,7 @@ import { still } from '../kfn/effects'
 import type { LyricsStyle } from '../kfn/parseSongIni'
 import { parseKfn } from '../kfn/parseKfn'
 import { loadSong, type LyricsTrack } from '../kfn/song'
-import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode } from '../shared/protocol'
+import type { HighlightMode, MotionMode, OutlineWidth, ScrollingMode, TextWeight } from '../shared/protocol'
 import { makeDemoKfn, makeDuetDemoKfn, makeGroupDemoKfn } from './demoSong'
 
 /**
@@ -25,6 +25,7 @@ const props = withDefaults(
     leadInMs?: number
     highlight?: HighlightMode
     outline?: OutlineWidth
+    textWeight?: TextWeight
     scrolling?: ScrollingMode
     motion?: MotionMode
     /** Which demo song: the duet and group demos have a band per singer, as on the player. */
@@ -40,6 +41,7 @@ const props = withDefaults(
     leadInMs: 0,
     highlight: 'wipe',
     outline: 'normal',
+    textWeight: 'song',
     scrolling: 'smooth',
     motion: 'song',
     demo: 'solo',
@@ -114,6 +116,7 @@ defineExpose({ duration })
     :lead-in-ms="leadInMs"
     :highlight="highlight"
     :outline="outline"
+    :text-weight="textWeight"
     :scrolling="scrolling"
     :motion="motion"
   />

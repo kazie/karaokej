@@ -73,7 +73,7 @@ describe('loadSong', () => {
     expect(song.warnings).toContainEqual(expect.stringMatching(/1 syllables but only 0/))
   })
 
-  it('gives oversized tracks the size of the other lyrics, and keeps captions', () => {
+  it('keeps the font and the caption of each track', () => {
     const ini = songIniText({
       musicFile: 'm.mp3',
       texts: ['a'],
@@ -83,8 +83,8 @@ describe('loadSong', () => {
       moreLyrics: [{ texts: ['b'], syncs: [2], font: 'Arial*530' }],
     })
     const [lead, backing] = songFromIni(ini).lyrics
-    expect(lead!.style.fontSize).toBe(24)
-    expect(backing!.style.fontSize).toBe(24)
+    expect(lead!.style).toMatchObject({ fontSize: 24, italic: false })
+    expect(backing!.style).toMatchObject({ fontSize: 18, italic: true })
     expect(lead!.caption).toBe('Lead')
     expect(backing!.caption).toBe('')
   })
