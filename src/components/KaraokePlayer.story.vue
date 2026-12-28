@@ -27,6 +27,7 @@ const state = reactive({
   highlight: 'wipe' as HighlightMode,
   outline: DEFAULT_SETTINGS.outline as OutlineWidth,
   backgroundFit: DEFAULT_SETTINGS.backgroundFit as BackgroundFit,
+  pauseBarMs: DEFAULT_SETTINGS.pauseBarMs,
   playbackRate: 1,
   request: null as PlaybackRequest | null,
 })
@@ -60,6 +61,7 @@ function onFile(event: Event): void {
         <HstCheckbox v-model="state.ball" title="Bouncing ball" />
         <HstCheckbox v-model="state.autoSkip" title="Auto-skip long interludes" />
         <HstNumber v-model="state.leadInMs" title="Show lyrics ahead (ms, 0 = always)" :step="500" />
+        <HstNumber v-model="state.pauseBarMs" title="Bar in pauses of (ms, 0 = never)" :step="500" />
         <HstButtonGroup v-model="state.highlight" title="Highlight" :options="highlights" />
         <HstButtonGroup v-model="state.outline" title="Outline" :options="outlines" />
         <HstButtonGroup v-model="state.backgroundFit" title="Background picture" :options="fits" />

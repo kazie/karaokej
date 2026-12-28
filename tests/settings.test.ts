@@ -18,6 +18,13 @@ describe('parseSettings', () => {
     expect(parseSettings({ leadInMs: 60_001 })).toEqual(DEFAULT_SETTINGS)
   })
 
+  it('takes pauses that have room for a bar, up to a minute, or 0 for no bar', () => {
+    for (const pauseBarMs of [0, 5000, 60_000])
+      expect(parseSettings({ pauseBarMs }).pauseBarMs).toBe(pauseBarMs)
+    for (const pauseBarMs of [-1, 4999, 60_001])
+      expect(parseSettings({ pauseBarMs })).toEqual(DEFAULT_SETTINGS)
+  })
+
   it('ignores unknown keys and invalid values', () => {
     const stored = {
       autoSkipInterludes: 'yes',
@@ -50,6 +57,7 @@ describe('LOOKS', () => {
       singers: 'apart',
       sungLines: 'keep',
       backgroundFit: 'fill',
+      pauseBarMs: 0,
     })
     expect({ ...before, ...LOOKS.karaokej }).toEqual({ ...DEFAULT_SETTINGS, ...room })
   })

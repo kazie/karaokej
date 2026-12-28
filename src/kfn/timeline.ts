@@ -124,7 +124,7 @@ export const sungLines = (timelines: readonly Timeline[]): { track: number; line
 
 /** Length of the 3-2-1 countdown before a line after a gap. */
 const COUNTDOWN_MS = 3000
-/** Pauses between lines at least this long count as interludes. */
+/** Pauses between lines at least this long count as interludes, which can be skipped. */
 const INTERLUDE_MIN_MS = 6000
 
 export interface Gap {
@@ -135,11 +135,11 @@ export interface Gap {
 
 /**
  * The instrumental gaps of a song: the intro before the first line, and
- * pauses of at least {@link INTERLUDE_MIN_MS} between lines. Lines of all
+ * pauses of at least `minMs` between lines. Lines of all
  * tracks count, so a duet only has a gap when nobody sings. Compute once per
  * song and look up with {@link gapAt}.
  */
-export function buildGaps(timelines: readonly Timeline[]): Gap[] {
+export function buildGaps(timelines: readonly Timeline[], minMs = INTERLUDE_MIN_MS): Gap[] {
   const sung = sungLines(timelines)
     .map(({ line }) => line)
     .sort((a, b) => a.start - b.start)
@@ -147,7 +147,7 @@ export function buildGaps(timelines: readonly Timeline[]): Gap[] {
   const gaps: Gap[] = [{ startMs: 0, endMs: sung[0]!.start }]
   let end = sung[0]!.end
   for (const line of sung.slice(1)) {
-    if (line.start - end >= INTERLUDE_MIN_MS) gaps.push({ startMs: end, endMs: line.start })
+    if (line.start - end >= minMs) gaps.push({ startMs: end, endMs: line.start })
     end = Math.max(end, line.end)
   }
   return gaps

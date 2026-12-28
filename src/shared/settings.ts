@@ -3,6 +3,8 @@ import {
   HIGHLIGHT_MODES,
   MAX_BREAK_MS,
   MAX_LEAD_IN_MS,
+  MAX_PAUSE_BAR_MS,
+  MIN_PAUSE_BAR_MS,
   MOTION_MODES,
   OUTLINE_WIDTHS,
   SCROLLING_MODES,
@@ -20,7 +22,7 @@ import {
 export const LOOKS = {
   mafia: {
     leadInMs: 0,
-    highlight: 'wipe',
+    highlight: 'instant',
     outline: 'normal',
     textWeight: 'song',
     scrolling: 'smooth',
@@ -28,6 +30,7 @@ export const LOOKS = {
     singers: 'overlap',
     sungLines: 'keep',
     backgroundFit: 'stretch',
+    pauseBarMs: 10_000,
   },
   karaokej: {
     leadInMs: 3000,
@@ -39,6 +42,7 @@ export const LOOKS = {
     singers: 'together',
     sungLines: 'dim',
     backgroundFit: 'whole',
+    pauseBarMs: 6000,
   },
 } satisfies Record<string, Look>
 
@@ -55,10 +59,11 @@ const oneOf =
   <T>(values: readonly T[]) =>
   (v: unknown): T | undefined =>
     values.find((value) => value === v)
+/** Milliseconds up to `max`: 0, or at least `min`. */
 const msUpTo =
-  (max: number) =>
+  (max: number, min = 0) =>
   (v: unknown): number | undefined =>
-    typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : undefined
+    typeof v === 'number' && Number.isInteger(v) && (v === 0 || v >= min) && v <= max ? v : undefined
 
 /** Reads each setting from untrusted data; `undefined` means the value is invalid. */
 const FIELDS: { [K in keyof SessionSettings]: (v: unknown) => SessionSettings[K] | undefined } = {
@@ -72,6 +77,7 @@ const FIELDS: { [K in keyof SessionSettings]: (v: unknown) => SessionSettings[K]
   singers: oneOf(SINGERS_MODES),
   sungLines: oneOf(SUNG_LINES_MODES),
   backgroundFit: oneOf(BACKGROUND_FITS),
+  pauseBarMs: msUpTo(MAX_PAUSE_BAR_MS, MIN_PAUSE_BAR_MS),
   breakMs: msUpTo(MAX_BREAK_MS),
   breakAfterSkip: bool,
   showQr: bool,

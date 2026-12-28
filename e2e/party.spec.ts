@@ -125,3 +125,31 @@ test('one tap on a phone makes songs look like KaraFun, and another one brings o
 
   expect(errors).toEqual([])
 })
+
+test('a phone chooses how long a pause must be to show the progress bar', async ({ browser }) => {
+  const { screen, phone, errors } = await startParty(browser, 'Duet Demo')
+  const bar = screen.locator('.interlude .bar')
+  await expect(bar).toBeVisible()
+  await phone.getByRole('button', { name: 'Pause' }).click() // stay in the intro
+  await phone.getByRole('button', { name: 'Settings' }).click()
+  const shortest = phone.getByLabel('Show a progress bar in pauses')
+  await expect(shortest).toHaveValue('6')
+
+  await shortest.fill('3') // too short for a bar and a countdown
+  await shortest.press('Tab')
+  await expect(shortest).toHaveValue('5')
+  // Wait for the server's answer: it would overwrite what is typed next.
+  await expect(phone.getByRole('button', { name: 'Karaokej defaults' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await shortest.fill('0')
+  await shortest.press('Tab')
+  await expect(bar).toHaveCount(0)
+
+  await phone.getByRole('button', { name: 'Mafia defaults' }).click()
+  await expect(shortest).toHaveValue('10')
+  await expect(bar).toBeVisible() // the intro has one even when it is shorter than that
+
+  expect(errors).toEqual([])
+})
