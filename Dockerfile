@@ -11,6 +11,8 @@ RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 FROM base AS build
 RUN pnpm install --frozen-lockfile
 COPY . .
+# The commit shown in the app; README.md has the build command.
+ARG COMMIT
 RUN pnpm build
 
 FROM base AS prod-deps

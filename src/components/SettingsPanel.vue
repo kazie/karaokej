@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import BuildVersion from './BuildVersion.vue'
 import SecondsField from './SecondsField.vue'
 import { REACH } from '../kfn/placement'
 import {
@@ -179,6 +180,7 @@ const showQr = setting('showQr')
       </select>
     </label>
     <p class="settings-note">These settings apply for everyone in this room.</p>
+    <BuildVersion />
   </section>
 </template>
 

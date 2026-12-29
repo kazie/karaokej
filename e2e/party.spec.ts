@@ -153,3 +153,14 @@ test('a phone chooses how long a pause must be to show the progress bar', async 
 
   expect(errors).toEqual([])
 })
+
+test('the start page and the settings on a remote show which build is running', async ({ page }) => {
+  const build = /^Built \d{4}-\d\d-\d\d · \S+/
+  await page.goto('/')
+  await expect(page.getByText(build)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Create a room' }).click()
+  await page.getByRole('link', { name: 'A remote' }).click()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('region', { name: 'Settings' }).getByText(build)).toBeVisible()
+})

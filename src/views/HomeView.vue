@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { HttpError } from '../api'
+import BuildVersion from '../components/BuildVersion.vue'
 import PasswordForm from '../components/PasswordForm.vue'
 import { recallSettings } from '../rememberedSettings'
 import { useServices } from '../services'
@@ -82,6 +83,7 @@ function join(): void {
       <a :href="roomPath(MAIN_ROOM, 'remote')">remote</a> or
       <a :href="roomPath(MAIN_ROOM, 'screen')">screen</a>.
     </p>
+    <BuildVersion />
   </main>
 </template>
 

@@ -53,12 +53,13 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 - **Several singers:** in duets and group songs, everyone's lyrics share the screen, where the song places them. If they would cover each other, each singer gets a part of the screen. Under ⚙ on a remote, set **Several singers** to **Together, may overlap** to let lyrics pass through each other, or to **One part each** to always split the screen.
 - **Pauses in a song:** the intro, and pauses of at least 6 seconds, show a progress bar and a countdown to the next line. Under ⚙ on a remote, set how long a pause must be for that, or 0 to never show them. Skipping to the next verse works either way.
 - **Background picture:** shown whole, over a blurred copy that fills the rest of the screen. To crop it to fill the screen instead, or to stretch it, choose **Fill screen** or **Stretch to fill** under ⚙ on a remote.
+- **Version:** the bottom of the start page, and of ⚙ on a remote, shows when Karaokej was built and from which commit.
 - **Remote:** search by title, artist or album. Accents are ignored, so "pokemon" finds "Pokémon". Tap a song to queue it, and use the **Queue** tab to reorder. The bar at the bottom controls playback. Remote phones can sleep freely: the queue lives on the server and plays on the screen, and a phone reconnects by itself when woken.
 
 ## Deploy with Podman and systemd (user service)
 
 ```sh
-podman build -t localhost/karaokej .
+podman build --build-arg COMMIT=$(git rev-parse --short HEAD) -t localhost/karaokej .
 mkdir -p ~/.config/karaokej ~/.config/systemd/user
 install -m 600 deploy/systemd/karaokej.env.example ~/.config/karaokej/karaokej.env   # edit paths and URL
 cp deploy/systemd/karaokej.service ~/.config/systemd/user/
@@ -68,10 +69,11 @@ loginctl enable-linger "$USER"   # start at boot without logging in
 journalctl --user -u karaokej -f
 ```
 
-The service restarts the container if it crashes. It also restarts it if `/api/health` fails 3 times in a row, which happens when the database or the library mount becomes unavailable. To update, rebuild the image and run `systemctl --user restart karaokej`.
+The service restarts the container if it crashes. It also restarts it if `/api/health` fails 3 times in a row, which happens when the database or the library mount becomes unavailable. To update, rebuild the image with the same `podman build` command and run `systemctl --user restart karaokej`.
 
 Notes:
 
+- `COMMIT` is the commit shown in the app. Without it, the app says "unknown commit".
 - The library is mounted read-only, and the index lives in the `karaokej-data` volume.
 - The unit runs the container with `--userns=keep-id`, so the app reads the library as your own user.
 - **FUSE mounts** (rclone, sshfs) are invisible to containers unless mounted with `--allow-other` (and `user_allow_other` in `/etc/fuse.conf`).

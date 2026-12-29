@@ -16,6 +16,8 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: { parser: tseslint.parser },
     },
+    // TypeScript checks this, and also knows the names declared in env.d.ts.
+    rules: { 'no-undef': 'off' },
   },
   {
     languageOptions: {

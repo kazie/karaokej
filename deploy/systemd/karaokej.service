@@ -1,7 +1,7 @@
 # Karaokej as a systemd *user* service running the container with Podman.
 #
 # Install:
-#   podman build -t localhost/karaokej .
+#   podman build --build-arg COMMIT=$(git rev-parse --short HEAD) -t localhost/karaokej .
 #   mkdir -p ~/.config/karaokej ~/.config/systemd/user
 #   install -m 600 deploy/systemd/karaokej.env.example ~/.config/karaokej/karaokej.env   # then edit it
 #   cp deploy/systemd/karaokej.service ~/.config/systemd/user/
