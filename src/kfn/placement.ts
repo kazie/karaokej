@@ -1,4 +1,5 @@
 import { indexAt, lineMotion, LYRIC_STEP, scrollSpeed, type Keyframe } from './effects'
+import { flightOf, type LineFlight } from './flight'
 import type { LyricsStyle } from './parseSongIni'
 import type { LyricsTrack } from './song'
 import { lineWindows, sungFrom, sungLines, type ShowWindow, type TimedLine, type Timeline } from './timeline'
@@ -214,6 +215,15 @@ export function buildColumn(tracks: readonly ColumnTrack[]): Column {
   return { places, path }
 }
 
+/**
+ * The column of lyrics that fly. Every line has the same flight, at a time of
+ * its own, so none makes room for another, or waits for its last word.
+ */
+export function flightColumn(track: ColumnTrack): Column {
+  const path = scrollPath([], [track])
+  return { places: [track.timeline.lines.map((line) => scrollPosition(path, middleMs(line)))], path }
+}
+
 /** How long (seconds) a line in a spot of its own shows before and after the middle of its singing. */
 const SPOT_S = 2.4
 
@@ -308,6 +318,8 @@ export interface TrackLayout {
   path: ScrollPoint[]
   /** When each line is on screen, by line index. */
   windows: ShowWindow[]
+  /** How its lines fly, if they do; places are then the time of each line's flight. */
+  flight: LineFlight | undefined
   /** `Still` lines take turns in one spot, instead of standing in pages. */
   spot: boolean
   /** The song's vertical offset counts. Singers who share rows can't be at different heights. */
@@ -334,17 +346,21 @@ function placing({ effects, style }: LyricsTrack, mode: MotionMode) {
   const trajectory = fromStart(effects.trajectory)
   const motions = trajectory.map((f) => lineMotion(f.value, mode))
   const motion = motions.find((m) => m !== 'still') ?? 'still'
+  // A flight can't turn into scrolling halfway, so lyrics fly all the time or not at all.
+  const wanted = trajectory.map((f) => flightOf(f.value, mode))
+  const flight = wanted.every((f) => f === wanted[0]) ? wanted[0] : undefined
   const x = fromStart(effects.offsetX)[0]?.value ?? 0
   const y = fromStart(effects.offsetY)[0]?.value ?? 0
   /** Its still lines take turns in a spot of their own. */
   const spot = motion === 'still' && (x !== 0 || y !== 0)
   /** Its still lines stand in the middle, in the way of everyone else's. */
   const blocks = motions.includes('still') && !spot
-  return { trajectory, motion, x, y, side: sideOf(style.alignment, x), spot, blocks }
+  return { trajectory, motion, flight, x, y, side: sideOf(style.alignment, x), spot, blocks }
 }
 
-/** Whether two tracks would be drawn over each other: in the same spot, or scrolling through each other. */
+/** Whether two tracks would be drawn over each other: in the same spot, or scrolling through each other. Those that fly are meant to. */
 function collide(a: ReturnType<typeof placing>, b: ReturnType<typeof placing>, lineHeight: number): boolean {
+  if (a.flight || b.flight) return false
   if (a.spot && b.spot) return a.x === b.x && Math.abs(a.y - b.y) * LYRIC_STEP.y < lineHeight
   return !a.spot && !b.spot && a.motion !== b.motion && meet(a, b)
 }
@@ -368,7 +384,7 @@ export function layOutTracks(
   )
   const apart = tracks.length > 1 && (singers === 'apart' || covers)
   const smooth = scrolling === 'smooth'
-  const unit = smooth && !apart ? 'seconds' : 'rows'
+  const flights = placings.map(({ flight }) => (apart ? undefined : flight))
 
   const columnTrack = (i: number): ColumnTrack => {
     const { trajectory, motion, side, y } = placings[i]!
@@ -379,20 +395,26 @@ export function layOutTracks(
       // Lyrics that scroll down have their next line above.
       lift: motion === 'down' ? -up : up,
       room: lineHeights[i]! / SCROLL_SPEED,
-      speeds: trajectory.map((f) => ({ fromMs: f.startMs, speed: scrollSpeed(f.value) })),
+      speeds: trajectory.map(({ startMs, value }) => ({
+        fromMs: startMs,
+        speed: flights[i] ? value.speed : scrollSpeed(value),
+      })),
     }
   }
 
   const layouts: TrackLayout[] = []
-  // Tracks that move the same way share a column. `Still` ones don't move with the others.
-  const columns = placings.map(({ motion }, i) => (apart || motion === 'still' ? i : motion))
+  // Tracks that move the same way share a column. `Still` ones and those that fly don't move with the others.
+  const columns = placings.map(({ motion }, i) => (apart || motion === 'still' || flights[i] ? i : motion))
   for (const column of new Set(columns)) {
     const group = tracks.flatMap((_, i) => (columns[i] === column ? [i] : []))
     const timelines = group.map((i) => tracks[i]!.timeline)
     const rowSize = Math.max(...group.map((i) => tracks[i]!.style.fontSize))
     const windows = lineWindows(timelines, leadInMs)
+    const flight = flights[group[0]!]
+    const unit = (smooth && !apart) || flight ? 'seconds' : 'rows'
     let laidOut: Column
-    if (unit === 'seconds') laidOut = buildColumn(group.map(columnTrack))
+    if (flight) laidOut = flightColumn(columnTrack(group[0]!))
+    else if (unit === 'seconds') laidOut = buildColumn(group.map(columnTrack))
     else {
       const rows = buildRows(timelines)
       laidOut = { places: rows.places, path: smooth ? rowPath(rows) : stepPath(rows) }
@@ -406,6 +428,7 @@ export function layOutTracks(
         windows: spot
           ? spotWindows(timelines[n]!, placings[i]!.trajectory[0]?.value.speed ?? 1)
           : windows[n]!,
+        flight,
         spot,
         raised: unit === 'seconds' || group.length === 1,
         rowSize,

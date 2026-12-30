@@ -91,6 +91,48 @@ test('a line is colored while it is sung, also the first one after a long intro'
   expect(errors).toEqual([])
 })
 
+test('words fly towards the viewer from where they are, in lines that scroll and lines that circle', async ({
+  browser,
+}) => {
+  const { screen, errors } = await startParty(browser, 'Flying Demo')
+  for (const [text, atLeast] of [
+    ['These words zoom past', 2],
+    ['This line runs in circles', 1.1],
+  ] as const) {
+    const line = screen.locator('.line', { hasText: text })
+    await expect(line).toContainClass('current')
+    // The unsung copy of a flying word stays in its place. Closer to the viewer, the word is
+    // larger, and as many times as far from the middle of the screen.
+    const { largest, off } = await line.evaluate(async (el, atLeast) => {
+      const boxes = (layer: string) =>
+        [...el.querySelectorAll(`${layer} .text .syl`)].map((syl) => syl.getBoundingClientRect())
+      const middle = { x: innerWidth / 2, y: innerHeight / 2 }
+      let largest = 0
+      let off = 0
+      for (const end = Date.now() + 10_000; Date.now() < end && largest < atLeast;) {
+        const flying = boxes('.fill')
+        boxes('.base').forEach((home, i) => {
+          const { x, y, width, height } = flying[i]!
+          const scale = width / home.width
+          const away = (at: number, size: number, center: number) => at + size / 2 - center
+          largest = Math.max(largest, scale)
+          off = Math.max(
+            off,
+            Math.abs(away(x, width, middle.x) - scale * away(home.x, home.width, middle.x)),
+            Math.abs(away(y, height, middle.y) - scale * away(home.y, home.height, middle.y)),
+          )
+        })
+        await new Promise(requestAnimationFrame)
+      }
+      return { largest, off }
+    }, atLeast)
+    expect(largest).toBeGreaterThanOrEqual(atLeast)
+    expect(off).toBeLessThan(2) // px
+  }
+
+  expect(errors).toEqual([])
+})
+
 test('one tap on a phone makes songs look like KaraFun, and another one brings our own look back', async ({
   browser,
 }) => {

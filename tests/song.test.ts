@@ -151,7 +151,7 @@ describe('timed effects', () => {
       ['rgb(199 229 92)', 0],
       ['rgb(255 179 71)', 1000],
     ])
-    expect(effects.selText.map((f) => f.value.name)).toEqual(['NoEffect', 'LittleShake'])
+    expect(effects.selText.map((f) => f.value.name)).toEqual(['NoEffect', 'JumpOneTime'])
     expect(effects.trajectory.map((f) => f.value.name)).toEqual(['PlainBottomToTop'])
   })
 

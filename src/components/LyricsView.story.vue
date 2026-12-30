@@ -133,11 +133,13 @@ const singersModes = SINGERS_MODES.map((m) => ({ label: m, value: m }))
 const sungLinesModes = SUNG_LINES_MODES.map((m) => ({ label: m, value: m }))
 const motionModes = MOTION_MODES.map((m) => ({ label: m, value: m }))
 const alignments = ['left', 'center', 'right'].map((a) => ({ label: a, value: a }))
-/** KaraFun trajectories we support: scroll up (the usual), scroll down, or a still page at a time. */
+/** KaraFun trajectories we support: scroll up (the usual), scroll down, a still page at a time, or fly. */
 const motions = [
   { label: 'up', value: 'PlainBottomToTop' },
   { label: 'down', value: 'PlainTopToBottom' },
   { label: 'still', value: 'Still' },
+  { label: 'in circles', value: 'CrazyCircles' },
+  { label: 'closer', value: 'BackToFront1' },
 ]
 </script>
 

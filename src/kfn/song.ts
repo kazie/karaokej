@@ -32,7 +32,7 @@ export interface LyricsEffects {
   inactiveFrameColor: Keyframe<string>[]
   /** Effect on the syllable being sung. */
   selText: Keyframe<SelTextEffect>[]
-  /** In steps from the middle of the screen: see `lyricsTranslate`. */
+  /** In steps from the middle of the screen: see `LYRIC_STEP`. */
   offsetX: Keyframe<number>[]
   offsetY: Keyframe<number>[]
   /** How lines move (see {@link lineMotion}); songs may switch it with `ChgTrajectory`. */

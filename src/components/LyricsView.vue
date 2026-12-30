@@ -5,53 +5,49 @@ import type { Timeline } from '../kfn/timeline'
 /** One canvas for measuring lyrics, shared by every lyrics view. */
 let canvas: CanvasRenderingContext2D | null | undefined
 
-/** Line widths per timeline and font, so a band that comes and goes isn't measured again. */
-let widthCache = new WeakMap<Timeline, Map<string, number[]>>()
+/** Syllable edges per timeline and font, so a band that comes and goes isn't measured again. */
+let edgeCache = new WeakMap<Timeline, Map<string, number[][]>>()
 
 /** Bumped when web fonts finish loading: widths measured before then used a fallback font. */
 const fontLoads = ref(0)
 let watchingFonts = false
 
-/** Each line's width in em, in `font` (CSS, at 100px). Reactive to font loads when called from a computed. */
-function lineWidthsInEm(timeline: Timeline, font: string): number[] {
+/**
+ * Where the syllables of each line start in em, from 0, and then where the last
+ * one ends, in `font` (CSS, at 100px). Reactive to font loads when called from a computed.
+ */
+function edgesInEm(timeline: Timeline, font: string): number[][] {
   void fontLoads.value
   if (!watchingFonts) {
     watchingFonts = true
     document.fonts?.addEventListener('loadingdone', () => {
-      widthCache = new WeakMap()
+      edgeCache = new WeakMap()
       fontLoads.value++
     })
   }
-  const byFont = widthCache.get(timeline) ?? new Map<string, number[]>()
-  widthCache.set(timeline, byFont)
-  let widths = byFont.get(font)
-  if (!widths) {
+  const byFont = edgeCache.get(timeline) ?? new Map<string, number[][]>()
+  edgeCache.set(timeline, byFont)
+  let edges = byFont.get(font)
+  if (!edges) {
     canvas ??= document.createElement('canvas').getContext('2d')
-    widths = timeline.lines.map((line) => {
-      const text = line.syllables.map((s) => s.text).join('')
-      if (!canvas) return text.length * 0.6
-      canvas.font = font
-      return canvas.measureText(text).width / 100
+    if (canvas) canvas.font = font
+    const width = (text: string) => (canvas ? canvas.measureText(text).width / 100 : text.length * 0.6)
+    edges = timeline.lines.map((line) => {
+      let end = 0
+      return [0, ...line.syllables.map((syl) => (end += width(syl.text)))]
     })
-    byFont.set(font, widths)
+    byFont.set(font, edges)
   }
-  return widths
+  return edges
 }
 </script>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useValue, type Clock } from '../composables/useValue'
-import {
-  fontWeight,
-  lineMotion,
-  LYRIC_STEP,
-  lyricsTranslate,
-  NO_SEL_TEXT_EFFECT,
-  pushAt,
-  willChangeFor,
-} from '../kfn/effects'
-import { ballAt, wipeFront } from '../kfn/wipe'
+import { canvasX, canvasY, fontWeight, lineMotion, LYRIC_STEP, valueAt, willChangeFor } from '../kfn/effects'
+import { flies, FLIGHT_S, lineFlight, syllableFlight, type SyllableFlight } from '../kfn/flight'
+import { ballAt, centerOf, wipeFront } from '../kfn/wipe'
 import type { LyricsTrack } from '../kfn/song'
 import { cssRgb, parseColor, type KfnRgba } from '../kfn/parseSongIni'
 import {
@@ -62,7 +58,6 @@ import {
   spotPages,
   stillPages,
   sungFrom,
-  syllableProgress,
   type TimedLine,
   type TimedSyllable,
   syllableIndexAt,
@@ -147,10 +142,10 @@ const font = computed(() => ({
   fontStyle: style.value.italic ? 'italic' : 'normal',
 }))
 
-/** Each line's width in em, in the font it is drawn in. */
-const lineWidthsEm = computed(() => {
+/** Each line's syllable edges in em, in the font it is drawn in. */
+const edgesEm = computed(() => {
   const { fontStyle, fontWeight, fontFamily } = font.value
-  return lineWidthsInEm(props.track.timeline, `${fontStyle} ${fontWeight} 100px ${fontFamily}`)
+  return edgesInEm(props.track.timeline, `${fontStyle} ${fontWeight} 100px ${fontFamily}`)
 })
 
 const focusIndex = computed(() => focusLineIndex(props.track.timeline, props.clock()))
@@ -161,7 +156,8 @@ const shown = (line: TimedLine) => shownAt(props.layout.windows[line.index]!, pr
 const offsetX = useValue(() => props.track.effects.offsetX, props.clock)
 const offsetY = useValue(() => props.track.effects.offsetY, props.clock)
 const trajectory = useValue(() => props.track.effects.trajectory, props.clock)
-/** How lines move; songs may switch it mid-song. */
+const lineFlies = computed(() => props.layout.flight)
+/** How lines move, unless they fly; songs may switch it mid-song. */
 const lineMove = computed(() => lineMotion(trajectory.value, props.motion))
 
 /** The pages of `Still` lyrics. */
@@ -172,7 +168,7 @@ const focusSung = computed(() => !!focusLine.value && lineState(focusLine.value)
 
 const isStill = computed(() => lineMove.value === 'still')
 /** Whether lines glide all the time. */
-const glides = computed(() => !isStill.value && props.scrolling === 'smooth')
+const glides = computed(() => !isStill.value && !lineFlies.value && props.scrolling === 'smooth')
 /** Whether places are in seconds of scrolling, as in the shared column, and not in rows. */
 const inSeconds = computed(() => !isStill.value && props.layout.unit === 'seconds')
 
@@ -181,6 +177,7 @@ const middle = computed(() => (isStill.value ? 0 : scrollPosition(props.layout.p
 
 /** How far from the middle a line can be and still be on screen. */
 const reach = computed(() => {
+  if (lineFlies.value) return { before: FLIGHT_S.after, after: FLIGHT_S.before }
   if (inSeconds.value) return { before: REACH, after: REACH }
   // Gliding rows are up to half a line off.
   const extra = glides.value ? 0.5 : 0
@@ -249,9 +246,14 @@ const activeColor = useValue(() => e().activeColor, props.clock)
 const inactiveColor = useValue(() => e().inactiveColor, props.clock)
 const frameColor = useValue(() => e().frameColor, props.clock)
 const inactiveFrameColor = useValue(() => e().inactiveFrameColor, props.clock)
-const selEffect = useValue(() => e().selText, props.clock)
 
 const willChange = computed(() => willChangeFor(props.clock(), e().offsetX, e().offsetY))
+
+/** How far the song moves lyrics that share the screen, in % of its size. Positive is right and down. */
+const offset = computed(() => ({
+  x: offsetX.value * LYRIC_STEP.x,
+  y: props.layout.raised ? -offsetY.value * LYRIC_STEP.y : 0,
+}))
 
 /** A font size in KaraFun points, for this stage. */
 const cssSize = (points: number) =>
@@ -275,20 +277,25 @@ const position = computed(() => {
       '--right': `${SIDE}%`,
       '--width': free,
     }
-  const moved = offsetX.value * LYRIC_STEP.x
+  const moved = offset.value.x
   const width = { left: free / 2 - moved, center: free - 2 * Math.abs(moved), right: free / 2 + moved }
   const allowed = Math.max(MIN_WIDTH, width[alignment])
   // As wide as the widest text before it is stretched, which would otherwise stick out on the wrong side.
   const box = allowed / Math.min(1, aspectRatio)
   const side = 50 - (alignment === 'center' ? box / 2 : box)
-  return {
-    '--anchor': `${ANCHOR}%`,
+  const shared = {
     '--left': alignment === 'left' ? '50%' : `${side}%`,
     '--right': alignment === 'right' ? '50%' : `${side}%`,
     '--width': allowed,
-    transform: lyricsTranslate(offsetX.value, props.layout.raised ? offsetY.value : 0),
     // The lyrics can be anywhere on the screen, not only where this element is moved to.
     overflow: 'visible',
+  }
+  // Lines that fly do so around the middle of the screen: see `lineSpot`.
+  if (lineFlies.value) return { ...shared, '--anchor': '50%' }
+  return {
+    ...shared,
+    '--anchor': `${ANCHOR}%`,
+    transform: `translate(${offset.value.x}cqw, ${offset.value.y}cqh)`,
     willChange: willChange.value,
   }
 })
@@ -312,7 +319,6 @@ const rootStyle = computed(() => {
     '--unsung-opacity': unsung.opacity,
     '--outline': `${style.value.frameWidth * OUTLINE_EM_PER_LEVEL * OUTLINE_SCALE[props.outline]}em`,
     '--past-opacity': props.sungLines === 'dim' ? 0.35 : 1,
-    '--sel-intensity': selEffect.value.intensity,
     '--aspect': style.value.aspectRatio,
     ...position.value,
   }
@@ -377,47 +383,113 @@ const front = computed(() =>
   focusLine.value && edges.value ? wipeFront(focusLine.value, edges.value, props.clock()) : null,
 )
 
-/**
- * CSS class animating the syllable being sung, per the song's selected-text
- * effect. Unknown names have no `.sel-*` rule and do nothing.
- */
-function selClass(line: TimedLine, si: number): string | undefined {
-  return line.index === focusIndex.value && si === selSyllable.value
-    ? `sel sel-${selEffect.value.name}`
-    : undefined
+// --- lines and syllables that fly ----------------------------------------------
+
+/** Where a line is that flies, from the middle of the screen in % of its size. */
+function lineSpot(line: TimedLine) {
+  const spot = lineFlies.value && lineFlight(lineFlies.value, middle.value - props.layout.places[line.index]!)
+  return spot && { ...spot, x: spot.x + offset.value.x, y: spot.y + offset.value.y }
 }
 
-/** Whether the song pushes each syllable away for a moment as it is sung. That has no `.sel-*` rule: see {@link sylStyle}. */
-const pushes = computed(() => selEffect.value.name === 'PushOneTime')
+function lineTransform(line: TimedLine): string | undefined {
+  const spot = lineSpot(line)
+  return spot && `translate(${spot.x * spot.scale}cqw, ${spot.y * spot.scale}cqh) scale(${spot.scale})`
+}
 
-/** The focus line's syllable being sung, when the song has a `.sel-*` effect for it. */
-const selSyllable = computed(() => {
-  const line = focusLine.value
-  if (selEffect.value === NO_SEL_TEXT_EFFECT || pushes.value || !line || lineState(line) !== 'current')
-    return null
-  const t = props.clock()
-  const si = line.syllables.findIndex((syl) => {
-    const p = syllableProgress(syl, t)
-    return p > 0 && p < 1
-  })
-  return si < 0 ? null : si
-})
+/** The effect on each syllable, by line: the one the song has as it starts. Null for lines where none flies. */
+const syllableEffects = computed(() =>
+  lines.value.map((line) => {
+    const effects = line.syllables.map((syl) => valueAt(e().selText, sungFrom(line, syl)))
+    return effects.some(flies) ? effects : null
+  }),
+)
+/** Whether the song makes any of this singer's syllables fly as they are sung. */
+const syllablesFly = computed(() => syllableEffects.value.some((effects) => effects))
 
 const isSung = (line: TimedLine, syl: TimedSyllable) => props.clock() >= sungFrom(line, syl)
-/** Where the song has pushed a syllable; undefined when it is in place. */
-const pushOf = (line: TimedLine, syl: TimedSyllable) =>
-  pushes.value ? pushAt(props.clock() - sungFrom(line, syl), selEffect.value.intensity) : undefined
+/** Where the song has taken a syllable; undefined when it is in place. */
+function flightAt(line: TimedLine, si: number): SyllableFlight | undefined {
+  const effect = syllableEffects.value[line.index]?.[si]
+  return effect && syllableFlight(effect, props.clock() - sungFrom(line, line.syllables[si]!))
+}
 
-/** CSS `transform` of the ball, which also follows the pushed syllable it is leaving. */
-const ballTransform = computed(() => {
+/** The CSS class for a line's state. It isn't past until its last syllable is out of sight or back in its place. */
+function stateClass(line: TimedLine) {
+  const state = lineState(line)
+  return state === 'past' && flightAt(line, line.syllables.length - 1)?.opacity ? 'current' : state
+}
+
+/** The point of a line that is where the song places it, for edges in order: its left end, middle or right end. */
+function fixedPoint(edges: readonly number[]): number {
+  const [first, last] = [edges[0]!, edges.at(-1)!]
+  return { left: first, center: (first + last) / 2, right: last }[style.value.alignment]
+}
+
+/** That point of `line`, from the middle of the screen, as CSS lengths, for a flight of syllable `si`. */
+function fixedSpot(line: TimedLine, si: number) {
+  const spot = lineSpot(line)
+  if (spot) return { x: `${spot.x}cqw`, y: `${spot.y}cqh` }
+  // Line by line, the lyrics only step on now and then, and the flight goes on from where it started.
+  const steps = !isStill.value && !glides.value
+  const inMiddle = steps
+    ? scrollPosition(props.layout.path, sungFrom(line, line.syllables[si]!))
+    : middle.value
+  const scrolled = `${place(line) - inMiddle} * var(--step) * var(--dir)`
+  if (props.apart) {
+    const side = { left: -1, center: 0, right: 1 }[style.value.alignment]
+    return { x: `${side * (50 - SIDE)}cqw`, y: scrolled }
+  }
+  return { x: `${offset.value.x}cqw`, y: `${ANCHOR - 50 + offset.value.y}cqh + ${scrolled}` }
+}
+
+/** The way syllable `si`'s flight takes something at `x` (CSS length from the line's fixed point), or `share` of that way. */
+function carried(line: TimedLine, si: number, flight: SyllableFlight, x: string, share = 1) {
+  const from = fixedSpot(line, si)
+  const away = (flight.scale - 1) * share
+  // What is inside a stretched line is stretched along.
+  const { aspectRatio } = style.value
+  return {
+    x: `(${from.x} / ${aspectRatio} + ${x}) * ${away} + ${canvasX(flight.x * share)} / ${aspectRatio}`,
+    y: `(${from.y}) * ${away} + ${canvasY(flight.y * share)}`,
+  }
+}
+
+/** How far below the middle of a line its letters stand: they tip over and lean around that. */
+const FOOT_EM = 0.35
+
+/** A string, as Vue writes those only when they change. */
+const HIDDEN = 'opacity: 0'
+
+/** The styles for a syllable that flies. */
+function flightStyle(line: TimedLine, si: number, flight: SyllableFlight) {
+  if (!flight.opacity) return HIDDEN
+  const edges = edgesEm.value[line.index]!
+  const { x, y } = carried(line, si, flight, `${centerOf(edges, si) - fixedPoint(edges)}em`)
+  const { scale, tilt, opacity } = flight
+  return {
+    transform: `translate(calc(${x}), calc(${y} + ${FOOT_EM * scale * (1 - tilt)}em)) scale(${scale}, ${scale * tilt})`,
+    opacity,
+  }
+}
+
+/** The style of the ball, which also follows the flying syllable it is leaving. */
+const ballStyle = computed(() => {
   const line = focusLine.value
   if (!props.ball || !line || !edges.value || !shown(line)) return undefined
   const ball = ballAt(line, edges.value, props.clock())
   if (!ball) return undefined
-  const push = ball.follows && pushOf(line, ball.follows.syllable)
-  const x = push ? push.x * ball.follows!.share : 0
-  const y = push ? push.y * ball.follows!.share : 0
-  return `translate(calc(${ball.x}px + ${x}em), ${y - ball.lift * 0.55}em) scaleX(${1 / style.value.aspectRatio})`
+  const flight = ball.follows && flightAt(line, ball.follows.index)
+  // It left with the syllable, and lands on the next one.
+  if (flight && !flight.opacity) return undefined
+  const transform = `translate(${ball.x}px, ${-ball.lift * 0.55}em) scaleX(${1 / style.value.aspectRatio})`
+  if (!flight) return { transform }
+  const { index, share } = ball.follows!
+  const { x, y } = carried(line, index, flight, `${ball.x - fixedPoint(edges.value)}px`, share)
+  return {
+    transform: `translate(calc(${x}), calc(${y})) ${transform}`,
+    // Without a next syllable to land on, it leaves with the last one, and fades out on its way.
+    opacity: flight.leaves && index === line.syllables.length - 1 ? share : 1,
+  }
 })
 
 /** Just past either end of a line or syllable, with room for outlines (`--bleed`). */
@@ -437,7 +509,7 @@ function cutAt(x: string, italic: boolean) {
       left: `inset(${BEFORE} calc(100% - ${x}) ${BEFORE} ${BEFORE})`,
       right: `inset(${BEFORE} ${BEFORE} ${BEFORE} ${x})`,
     }
-  const baseline = '(var(--line-height) / 2 + 0.35em)'
+  const baseline = `(var(--line-height) / 2 + ${FOOT_EM}em)`
   const top = `calc(${x} + ${LEAN} * (var(--bleed) + ${baseline})) ${BEFORE}`
   const bottom = `calc(${x} - ${LEAN} * (var(--line-height) + var(--bleed) - ${baseline})) ${AFTER}`
   return {
@@ -460,31 +532,31 @@ const cuts = computed(() => {
 
 /**
  * The unsung layer shows right of the wipe, and the sung layer left of it.
- * Pushed syllables have no wipe: see {@link sylStyle}. A string, as Vue writes
- * those only when they change, and objects in every frame.
+ * Lines with flying syllables have no wipe: see {@link sylStyle}. A string, as
+ * Vue writes those only when they change, and objects in every frame.
  */
-function layerStyle(layer: string) {
-  if (pushes.value) return undefined
+function layerStyle(layer: string, line: TimedLine) {
+  if (syllableEffects.value[line.index]) return undefined
   return layer === 'fill' ? cuts.value.sung : cuts.value.unsung
 }
 
 /**
- * When the song pushes syllables, each one turns to its sung color as a whole:
- * it shows on the sung layer from its start, and on the unsung one until then.
- * In place, it is cut where it meets one on the other layer, as the wipe would.
+ * When syllables fly, each one turns to its sung color as a whole: it shows on
+ * the sung layer from its start, and on the unsung one until then. In place, it
+ * is cut where it meets one on the other layer, as the wipe would.
  */
 function sylStyle(layer: string, line: TimedLine, si: number) {
-  if (!pushes.value) return undefined
+  if (!syllableEffects.value[line.index]) return undefined
 
-  const syl = line.syllables[si]!
-  const sung = isSung(line, syl)
-  if (sung !== (layer === 'fill')) return { opacity: 0 }
-  const push = pushOf(line, syl)
-  if (push) return { transform: `translate(${push.x}em, ${push.y}em) scale(${push.scale})` }
+  const sung = isSung(line, line.syllables[si]!)
+  if (sung !== (layer === 'fill')) return HIDDEN
+  const flight = flightAt(line, si)
+  if (flight) return flightStyle(line, si, flight)
 
-  const neighbour = line.syllables[sung ? si + 1 : si - 1]
+  const next = sung ? si + 1 : si - 1
+  const neighbour = line.syllables[next]
   if (!neighbour) return undefined
-  const meets = isSung(line, neighbour) !== sung && !pushOf(line, neighbour)
+  const meets = isSung(line, neighbour) !== sung && !flightAt(line, next)
   if (!meets) return undefined
   return sung ? cuts.value.syllableEnd : cuts.value.syllableStart
 }
@@ -529,25 +601,38 @@ function sungUntil(line: TimedLine): string {
   <div
     ref="root"
     class="lyrics"
-    :class="[`motion-${lineMove}`, { glides, pushes, shadow: style.frameShadow, 'no-fade': !style.fade }]"
+    :class="[
+      `motion-${lineMove}`,
+      {
+        glides,
+        flying: lineFlies,
+        'syllables-fly': syllablesFly,
+        shadow: style.frameShadow,
+        'no-fade': !style.fade,
+      },
+    ]"
     :style="rootStyle"
   >
     <div
       v-if="windowLines.length"
       class="scroller"
-      :style="{ transform: `translateY(calc(${-middle} * var(--step) * var(--dir)))` }"
+      :style="{
+        transform: lineFlies ? undefined : `translateY(calc(${-middle} * var(--step) * var(--dir)))`,
+      }"
     >
       <p
         v-for="line in windowLines"
         :key="line.index"
         class="line"
         :data-index="line.index"
-        :class="[lineState(line), { hidden: !visible(line) }]"
+        :class="[stateClass(line), { hidden: !visible(line) }]"
         :style="{
-          '--place': place(line),
+          transform: lineTransform(line),
+          '--place': lineFlies ? 0 : place(line),
           '--index': line.index,
-          '--sung-until': sungUntil(line),
-          '--fit': `calc(var(--width) * 1cqw / ${Math.max((lineWidthsEm[line.index] ?? 1) * style.aspectRatio, 0.01)})`,
+          // Lines with flying syllables have no wipe.
+          '--sung-until': syllableEffects[line.index] ? undefined : sungUntil(line),
+          '--fit': `calc(var(--width) * 1cqw / ${Math.max((edgesEm[line.index]?.at(-1) ?? 1) * style.aspectRatio, 0.01)})`,
         }"
       >
         <!-- Stretched as the song asks; measurements, the wipe and the ball are all inside, so they stretch along. -->
@@ -558,7 +643,7 @@ function sungUntil(line: TimedLine): string {
             :key="layer"
             class="layer"
             :class="layer"
-            :style="layerStyle(layer)"
+            :style="layerStyle(layer, line)"
             :aria-hidden="layer === 'fill' || undefined"
           >
             <span
@@ -572,17 +657,12 @@ function sungUntil(line: TimedLine): string {
                 v-for="(syl, si) in line.syllables"
                 :key="si"
                 class="syl"
-                :class="selClass(line, si)"
                 :style="sylStyle(layer, line, si)"
                 >{{ syl.text }}</span
               >
             </span>
           </span>
-          <span
-            v-if="line.index === focusIndex && ballTransform"
-            class="ball"
-            :style="{ transform: ballTransform }"
-          />
+          <span v-if="line.index === focusIndex && ballStyle" class="ball" :style="ballStyle" />
         </span>
       </p>
     </div>
@@ -605,12 +685,14 @@ function sungUntil(line: TimedLine): string {
   line-height: var(--line-height);
   text-align: var(--align);
   transition: transform 0.4s ease-out;
+  /* Lines can go below each other (`z-index`), but never below the background. */
+  isolation: isolate;
 }
 
 /* Lines scroll up as they are sung; top-to-bottom lyrics mirror that, so upcoming lines sit above. */
 .lyrics {
   --dir: 1;
-  /* Room around each line's clipped layers for outlines and selected-text effects (a jump or zoom on the sung syllable). */
+  /* Room around each line's clipped layers for outlines. */
   --bleed: 1.5em;
 }
 
@@ -624,8 +706,9 @@ function sungUntil(line: TimedLine): string {
   will-change: transform;
 }
 
-/* Still lyrics show a page at a time without moving: the page changes in place. */
-.motion-still .scroller {
+/* Still lyrics show a page at a time without moving: the page changes in place. Lines that fly move by themselves. */
+.motion-still .scroller,
+.flying .scroller {
   transition: none;
 }
 
@@ -645,10 +728,12 @@ function sungUntil(line: TimedLine): string {
   font-size: min(var(--font-size), var(--fit));
   white-space: nowrap;
   transition: opacity 0.4s;
+  /* Lines that fly grow and shrink around the point that the song places. */
+  transform-origin: var(--align) center;
 }
 
-/* Each line goes over the one below, where its pushed syllables land. */
-.pushes .line {
+/* Each line goes over the one below, where its flying syllables can land. */
+.syllables-fly .line {
   z-index: calc(-1 * var(--index) * var(--dir));
 }
 
@@ -660,7 +745,7 @@ function sungUntil(line: TimedLine): string {
   opacity: 0;
 }
 
-/* Sits just above the glyphs; `transform` moves it every frame: see `ballTransform`. */
+/* Sits just above the glyphs; `transform` moves it every frame: see `ballStyle`. */
 .ball {
   position: absolute;
   top: 0.05em;
@@ -734,99 +819,6 @@ function sungUntil(line: TimedLine): string {
 
 .text {
   color: var(--text);
-}
-
-/* Selected-text effects on the syllable being sung (same on both layers so they stay aligned). */
-.sel {
-  --i: var(--sel-intensity, 1);
-  transform-origin: 50% 80%;
-}
-
-.sel-LittleShake {
-  animation: sel-shake 0.18s linear infinite alternate;
-}
-
-.sel-JumpOneTime {
-  animation: sel-jump 0.35s ease-out;
-}
-
-.sel-ZoomIn {
-  animation: sel-zoom 0.25s ease-out forwards;
-}
-
-.sel-ZoomOutAndIn {
-  animation: sel-zoom-out-in 0.4s ease-in-out;
-}
-
-.sel-MoveLeft {
-  animation: sel-move 0.3s ease-out forwards;
-  --dx: -0.15em;
-  --dy: 0em;
-}
-
-.sel-MoveRight {
-  animation: sel-move 0.3s ease-out forwards;
-  --dx: 0.15em;
-  --dy: 0em;
-}
-
-.sel-MoveBottom {
-  animation: sel-move 0.3s ease-out forwards;
-  --dx: 0em;
-  --dy: 0.15em;
-}
-
-.sel-MoveBottomLeft {
-  animation: sel-move 0.3s ease-out forwards;
-  --dx: -0.12em;
-  --dy: 0.12em;
-}
-
-.sel-Shoot {
-  animation: sel-shoot 0.35s ease-out;
-}
-
-@keyframes sel-shake {
-  from {
-    transform: translate(calc(-0.02em * var(--i)), 0) rotate(calc(-2deg * var(--i)));
-  }
-  to {
-    transform: translate(calc(0.02em * var(--i)), calc(-0.01em * var(--i))) rotate(calc(2deg * var(--i)));
-  }
-}
-
-@keyframes sel-jump {
-  50% {
-    transform: translateY(calc(-0.25em * var(--i)));
-  }
-}
-
-@keyframes sel-zoom {
-  to {
-    transform: scale(calc(1 + 0.15 * var(--i)));
-  }
-}
-
-@keyframes sel-zoom-out-in {
-  30% {
-    transform: scale(calc(1 - 0.12 * var(--i)));
-  }
-  70% {
-    transform: scale(calc(1 + 0.12 * var(--i)));
-  }
-}
-
-@keyframes sel-move {
-  to {
-    transform: translate(calc(var(--dx) * var(--i)), calc(var(--dy) * var(--i)));
-  }
-}
-
-@keyframes sel-shoot {
-  60% {
-    transform: scale(calc(1 + 0.35 * var(--i)));
-    opacity: 0.6;
-  }
 }
 
 .syl {

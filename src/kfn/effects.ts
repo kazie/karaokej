@@ -33,23 +33,21 @@ export const still = <T>(value: T): Keyframe<T>[] => [
   { startMs: 0, value, transitionMs: 0, curve: curveFor('Linear') },
 ]
 
-/** CSS `transform` for a KaraFun canvas offset, relative to the nearest size container. */
-export function canvasTranslate(x = 0, y = 0): string {
-  return `translate(${(x / KARAFUN_CANVAS.width) * 100}cqw, ${(y / KARAFUN_CANVAS.height) * 100}cqh)`
-}
+/** Lengths on the KaraFun canvas as CSS lengths, relative to the nearest size container. */
+export const canvasX = (units: number) => `${(units / KARAFUN_CANVAS.width) * 100}cqw`
+export const canvasY = (units: number) => `${(units / KARAFUN_CANVAS.height) * 100}cqh`
+
+/** CSS `transform` for a KaraFun canvas offset. */
+export const canvasTranslate = (x = 0, y = 0) => `translate(${canvasX(x)}, ${canvasY(y)})`
 
 /** One step of a lyric offset, in units of the canvas. */
 const LYRIC_STEP_UNITS = 12
 
-/** One step of a lyric offset, in % of the screen's width and height. */
+/** One step of a lyric offset, in % of the screen's width and height. Unlike on the canvas, positive is up. */
 export const LYRIC_STEP = {
   x: (LYRIC_STEP_UNITS / KARAFUN_CANVAS.width) * 100,
   y: (LYRIC_STEP_UNITS / KARAFUN_CANVAS.height) * 100,
 } as const
-
-/** CSS `transform` for lyrics with an offset. Unlike on the canvas, positive is up. */
-export const lyricsTranslate = (x: number, y: number) =>
-  canvasTranslate(x * LYRIC_STEP_UNITS, -y * LYRIC_STEP_UNITS)
 
 const mixNumber = (from: number, to: number, done: number) => from + (to - from) * done
 
@@ -209,7 +207,7 @@ export function transitionKind(effect: string | undefined): TransitionKind {
 export type LineMotion = 'up' | 'down' | 'still'
 
 /**
- * KaraFun `Trajectory` name → line motion; unsupported ones (e.g. `CrazyCircles`) scroll up, and so do
+ * KaraFun `Trajectory` name → line motion; others scroll up (unless they fly: see `flightOf`), and so do
  * all of them when the room's setting overrides the song.
  */
 export function lineMotion(trajectory: Trajectory | undefined, mode: MotionMode): LineMotion {
@@ -219,44 +217,20 @@ export function lineMotion(trajectory: Trajectory | undefined, mode: MotionMode)
   return 'up'
 }
 
-/** How fast a trajectory scrolls. Those we show as plain scrolling have a speed of their own kind, so they get the usual one. */
+/** How fast a trajectory scrolls. Others have a speed of their own kind, so when they scroll, it is at the usual one. */
 export const scrollSpeed = ({ name, speed }: Trajectory): number => (/^Plain/i.test(name) ? speed : 1)
 
 export interface SelTextEffect {
-  /** e.g. `LittleShake`, `JumpOneTime`; `NoEffect` for none. */
+  /** e.g. `LittleShake`, `JumpOneTime`; `NoEffect` or empty for none. */
   name: string
   /** First `*` parameter, clamped to a sensible range. */
   intensity: number
 }
 
-export const NO_SEL_TEXT_EFFECT: SelTextEffect = { name: 'NoEffect', intensity: 1 }
-
-/** `LittleShake*8.000000*1.000000*...` → name and intensity; empty or `NoEffect` → {@link NO_SEL_TEXT_EFFECT}. */
+/** `LittleShake*8.000000*1.000000*...` → name and intensity. */
 export function selTextEffect(raw: string | undefined): SelTextEffect {
   const { name, factor } = nameAndFactor(raw, 3)
-  if (!name || name === NO_SEL_TEXT_EFFECT.name) return NO_SEL_TEXT_EFFECT
   return { name, intensity: factor }
-}
-
-const PUSH_MS = 500
-
-/** Where a pushed syllable is, in em from its place, and its size. */
-export interface Push {
-  x: number
-  y: number
-  scale: number
-}
-
-/**
- * Where `PushOneTime` has pushed a syllable, `sinceMs` after its start: down, to
- * the right and a bit smaller, and back. Undefined when it is in place. Measured
- * in KaraFun: it takes the same time for every syllable, however short, so the
- * next one often starts while this one is on its way back.
- */
-export function pushAt(sinceMs: number, intensity: number): Push | undefined {
-  if (sinceMs <= 0 || sinceMs >= PUSH_MS) return undefined
-  const push = Math.sin((Math.PI * sinceMs) / PUSH_MS) * intensity
-  return { x: 0.5 * push, y: 0.65 * push, scale: 1 - 0.06 * push }
 }
 
 /** Fonts that are heavy by themselves: where one isn't installed, the text falls back to bold Arial, not regular. */

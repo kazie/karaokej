@@ -1,4 +1,4 @@
-import { syllableIndexAt, syllableProgress, type TimedLine, type TimedSyllable } from './timeline'
+import { syllableIndexAt, syllableProgress, type TimedLine } from './timeline'
 
 export interface BallPosition {
   /** Horizontal position in px, relative to the line. */
@@ -6,11 +6,11 @@ export interface BallPosition {
   /** Height above the text, 0..1 (scaled to the font by the renderer). */
   lift: number
   /**
-   * The syllable whose own movement the ball follows, and the share of it: 1 as
-   * the syllable starts, down to 0 at the next one's start (or the end of the
-   * last), as in KaraFun. Not set while the ball waits for the line.
+   * The syllable (its index) whose own movement the ball follows, and the share
+   * of it: 1 as the syllable starts, down to 0 at the next one's start (or the
+   * end of the last), as in KaraFun. Not set while the ball waits for the line.
    */
-  follows?: { syllable: TimedSyllable; share: number }
+  follows?: { index: number; share: number }
 }
 
 /** How long before a line the ball starts hopping in place. */
@@ -18,7 +18,7 @@ const WAIT_HOP_MS = 3000
 /** Longest lead-in for filling the first half of a line's first syllable. */
 const MAX_LEAD_IN_MS = 500
 
-const centerOf = (edges: readonly number[], i: number) => (edges[i]! + edges[i + 1]!) / 2
+export const centerOf = (edges: readonly number[], i: number) => (edges[i]! + edges[i + 1]!) / 2
 const clamp01 = (p: number) => Math.min(1, Math.max(0, p))
 const lerp = (a: number, b: number, p: number) => a + (b - a) * clamp01(p)
 
@@ -80,6 +80,6 @@ export function ballAt(line: TimedLine, edges: readonly number[], timeMs: number
   return {
     x: front,
     lift: Math.sin(Math.PI * step.p) * (step.last ? 0.4 : 1),
-    follows: { syllable: line.syllables[step.i]!, share: 1 - step.p },
+    follows: { index: step.i, share: 1 - step.p },
   }
 }
