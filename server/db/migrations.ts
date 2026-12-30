@@ -66,4 +66,8 @@ export const MIGRATIONS: readonly string[] = [
     FROM settings WHERE json_valid(value);
   DROP TABLE settings;
   `,
+  /* 5: the format of music that browsers can't play; no file has this time, so the next scan reads them all */ `
+  ALTER TABLE songs ADD COLUMN unplayable TEXT;
+  UPDATE songs SET mtime_ms = -1;
+  `,
 ]

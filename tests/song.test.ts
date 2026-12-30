@@ -10,7 +10,7 @@ import {
 import { buildKfn, songIniText } from '../src/kfn/buildKfn'
 import { KfnEntryType, parseKfn } from '../src/kfn/parseKfn'
 import { lineMotion } from '../src/kfn/effects'
-import { loadSong, mimeType, sniffMime, unplayableMusic } from '../src/kfn/song'
+import { loadSong, mimeType, sniffMime, unplayableFormat } from '../src/kfn/song'
 import { buildGaps, lineWindows, shownAt } from '../src/kfn/timeline'
 
 type KfnEntries = Parameters<typeof buildKfn>[0]['entries']
@@ -100,7 +100,9 @@ describe('loadSong', () => {
   })
 })
 
-describe('unplayableMusic', () => {
+const avi = Uint8Array.from('RIFF\0\0\0\0AVI LIST', (c) => c.charCodeAt(0))
+
+describe('unplayableFormat', () => {
   const asf = Uint8Array.of(0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9)
   // ASF header declaring a video stream (its stream type GUID, as stored), after some padding.
   const videoStream = [
@@ -109,15 +111,17 @@ describe('unplayableMusic', () => {
   const music = (name: string, data: Uint8Array) => ({ name, data })
   const wmv = Uint8Array.of(...asf, 0, 0, 0, 0, ...videoStream, 0, 0)
 
-  it('explains that browsers cannot play WMA, by content or by name', () => {
+  it('names the formats that browsers cannot play, by content', () => {
     expect(sniffMime({ name: 'x.mp3', data: asf })).toBe('audio/x-ms-wma')
     expect(sniffMime({ name: 'song.asf', data: asf })).toBe('audio/x-ms-wma') // content, not the name
     expect(sniffMime({ name: 'clip.wma', data: wmv })).toBe('video/x-ms-wmv')
-    expect(unplayableMusic(music('x.mp3', asf))).toMatch(/WMA/)
-    expect(unplayableMusic(music('x.asf', wmv))).toMatch(/WMV/)
-    expect(unplayableMusic(music('x.wmv', new Uint8Array(8)))).toMatch(/WMV/)
-    expect(unplayableMusic(music('x.wma', new Uint8Array(8)))).toMatch(/WMA/)
-    expect(unplayableMusic(music('x.mp3', Uint8Array.of(0x49, 0x44, 0x33)))).toBeNull()
+    expect(unplayableFormat(music('x.mp3', asf))).toBe('WMA')
+    expect(unplayableFormat(music('x.asf', wmv))).toBe('WMV')
+    expect(unplayableFormat(music('x.wma', new Uint8Array(8)))).toBeNull()
+    expect(unplayableFormat(music('x.mp3', Uint8Array.of(0x49, 0x44, 0x33)))).toBeNull()
+    expect(unplayableFormat(music('x.mp4', avi))).toBe('AVI')
+    for (const playable of ['\0\0\0\x18ftypmp42', 'RIFF\0\0\0\0WAVEfmt ', 'OggS\0'])
+      expect(unplayableFormat(music('x.avi', new TextEncoder().encode(playable)))).toBeNull()
   })
 })
 
@@ -191,7 +195,6 @@ describe('timed effects', () => {
 describe('video backgrounds', () => {
   const webm = Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4)
   const mp4 = Uint8Array.from('\0\0\0\x18ftypisom', (c) => c.charCodeAt(0))
-  const avi = Uint8Array.from('RIFF\0\0\0\0AVI LIST', (c) => c.charCodeAt(0))
 
   function withVideo(videoFile: string) {
     const ini = [

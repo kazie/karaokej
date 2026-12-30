@@ -10,12 +10,16 @@ import { SongRepository } from '../../server/songs'
 import { buildKfn, songIniText } from '../../src/kfn/buildKfn'
 import { KfnEntryType } from '../../src/kfn/parseKfn'
 
-export function kfnBytes(title: string, artist = '', album = ''): Uint8Array {
+/** The start of an MP3 and of an AVI file. */
+export const MP3 = Uint8Array.of(0x49, 0x44, 0x33)
+export const AVI = new TextEncoder().encode('RIFF\0\0\0\0AVI LIST')
+
+export function kfnBytes(title: string, artist = '', album = '', music = MP3): Uint8Array {
   const ini = songIniText({ title, artist, musicFile: 'a.mp3', texts: ['la'], syncs: [100] })
   return buildKfn({
     header: { TITL: title, ARTS: artist, ALBM: album, SORC: '1,I,a.mp3' },
     entries: [
-      { name: 'a.mp3', type: KfnEntryType.Music, data: Uint8Array.of(0x49, 0x44, 0x33) },
+      { name: 'a.mp3', type: KfnEntryType.Music, data: music },
       { name: 'Song.ini', type: KfnEntryType.SongIni, data: new TextEncoder().encode(ini) },
     ],
   })

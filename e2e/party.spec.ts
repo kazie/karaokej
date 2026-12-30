@@ -1,4 +1,5 @@
 import { devices, expect, test, type Browser } from '@playwright/test'
+import type { SongPage } from '../src/shared/protocol'
 
 /** A room with a screen, and a phone that has queued `song`. `errors` collects both pages' errors. */
 async function startParty(browser: Browser, song = 'Demo Song') {
@@ -192,6 +193,42 @@ test('a phone chooses how long a pause must be to show the progress bar', async 
   await phone.getByRole('button', { name: 'Mafia defaults' }).click()
   await expect(shortest).toHaveValue('10')
   await expect(bar).toBeVisible() // the intro has one even when it is shorter than that
+
+  expect(errors).toEqual([])
+})
+
+test('a song that browsers cannot play says why, and the next one starts', async ({ browser }) => {
+  const { screen, phone, errors } = await startParty(browser)
+  const why = /old Windows format \(AVI\).*convert it to MP3 or FLAC/
+  const old = phone.getByRole('button', { name: 'Old Format Demo' })
+  await expect(old).toContainText('Can’t be played')
+  await expect(phone.getByRole('button', { name: 'Duet Demo' })).not.toContainText('Can’t be played')
+  await old.click()
+  const dialog = phone.getByRole('dialog')
+  await expect(dialog).toContainText(why)
+  await expect(dialog.getByRole('button', { name: 'Add to queue' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+
+  // It can still get into the queue, e.g. before the library has been read again after an update.
+  await phone.route('**/api/songs?*', async (route) => {
+    const response = await route.fetch()
+    const page = (await response.json()) as SongPage
+    await route.fulfill({
+      response,
+      json: { ...page, songs: page.songs.map((song) => ({ ...song, unplayable: undefined })) },
+    })
+  })
+  await phone.reload()
+  for (const song of ['Old Format Demo', 'Duet Demo']) {
+    await phone.getByRole('button', { name: song }).click()
+    await phone.getByRole('button', { name: 'Add to queue' }).click()
+  }
+  await phone.getByRole('button', { name: 'Skip' }).click()
+  await expect(screen.getByRole('status')).toContainText('Could not play “Old Format Demo”')
+  await expect(screen.getByRole('status')).toContainText(why)
+  await expect(screen.locator('.line', { hasText: 'Singer one sings the first verse' })).toBeAttached()
+  await expect(phone.getByRole('region', { name: 'Now playing' })).toContainText('Duet Demo')
+  await expect(phone.getByText('Could not play “Old Format Demo”')).toContainText(why)
 
   expect(errors).toEqual([])
 })

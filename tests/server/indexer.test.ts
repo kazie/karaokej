@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDb, type Database } from '../../server/db/database'
 import { Indexer, songId } from '../../server/indexer'
 import { parseSearch, SongRepository } from '../../server/songs'
-import { kfnBytes, tempLibrary } from './helpers'
+import { buildKfn } from '../../src/kfn/buildKfn'
+import { KfnEntryType } from '../../src/kfn/parseKfn'
+import { AVI, kfnBytes, MP3, tempLibrary } from './helpers'
 
 let lib: ReturnType<typeof tempLibrary>
 let db: Database
@@ -72,6 +74,64 @@ describe('Indexer', () => {
     expect(songs.byId(songId('Anime/P/Pokémon.kfn'))?.title).toBe('Pokémon Theme (TV size)')
     expect(songs.byId(songId('Övrigt/broken.kfn'))).toBeUndefined()
     expect(songs.search({ q: 'tv size' }).songs.map((s) => s.title)).toEqual(['Pokémon Theme (TV size)'])
+  })
+
+  it('marks songs with music that browsers cannot play, whatever its name says', async () => {
+    const wma = Uint8Array.of(0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11)
+    const withMusic = (title: string, source: string, music: [string, number, Uint8Array][]) =>
+      buildKfn({
+        header: { TITL: title, SORC: source },
+        key: new TextEncoder().encode('0123456789abcdef'),
+        entries: [
+          // A long name, for the directory not to fit in the first read.
+          { name: 'x'.repeat(70_000), type: KfnEntryType.Image, data: new Uint8Array(40) },
+          ...music.map(([name, type, data]) => ({ name, type, data, encrypt: true })),
+        ],
+      })
+    const { Music, Video } = KfnEntryType
+    lib.write('Old/avi.kfn', kfnBytes('Old AVI', '', '', AVI))
+    lib.write('Old/named.kfn', withMusic('Old named', '1,I,b.mp3', [['b.mp3', Video, wma]]))
+    lib.write('Old/only.kfn', withMusic('Old only', '', [['a.mp3', Music, wma]]))
+    // Song.ini may name the other one, so this could play.
+    lib.write(
+      'Old/unclear.kfn',
+      withMusic('Old unclear', '1,I,a.wma', [
+        ['a.wma', Music, wma],
+        ['b.mp3', Music, MP3],
+      ]),
+    )
+    // Copied halfway.
+    lib.write('Old/cut.kfn', withMusic('Old, cut', '', [['a.mp3', Music, wma]]).subarray(0, -5))
+    await indexer().scan()
+    const { songs: found } = songs.search({ category: 'Old' })
+    expect(found.map((s) => [s.title, s.unplayable])).toEqual([
+      ['Old AVI', 'AVI'],
+      ['Old named', 'WMA'],
+      ['Old only', 'WMA'],
+      ['Old unclear', undefined],
+      ['Old, cut', undefined],
+    ])
+    expect(songs.search({ q: 'pokemon' }).songs[0]!.unplayable).toBeUndefined()
+
+    // Converted, it plays.
+    lib.write('Old/avi.kfn', kfnBytes('Old AVI, converted'))
+    await indexer().scan()
+    expect(songs.search({ q: 'converted' }).songs[0]!.unplayable).toBeUndefined()
+  })
+
+  // Root ignores file permissions, so this can only be tested as a normal user.
+  it.skipIf(process.getuid?.() === 0)('tries again later when a file cannot be read just now', async () => {
+    const abs = lib.write('Net/song.kfn', kfnBytes('Known title'))
+    await indexer().scan()
+    lib.write('Net/song.kfn', kfnBytes('Converted title'))
+    const added = lib.write('Net/added.kfn', kfnBytes('Added title'))
+    const titles = () => songs.search({ category: 'Net' }).songs.map((s) => s.title)
+    for (const f of [abs, added]) chmodSync(f, 0o000)
+    await indexer().scan()
+    expect(titles()).toEqual(['added', 'Known title'])
+    for (const f of [abs, added]) chmodSync(f, 0o644)
+    await indexer().scan()
+    expect(titles()).toEqual(['Added title', 'Converted title'])
   })
 
   it('keeps every row when parallel workers flush batches', async () => {

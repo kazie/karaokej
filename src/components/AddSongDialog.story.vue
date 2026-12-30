@@ -32,6 +32,14 @@ function add(singer: string): void {
         <AddSongDialog :song="state.selected" @add="add" @close="state.selected = null" />
       </div>
     </Variant>
+    <Variant title="A song that browsers can't play">
+      <div class="phone">
+        <button type="button" class="btn-primary" @click="state.selected = { ...song, unplayable: 'WMA' }">
+          Tap a song
+        </button>
+        <AddSongDialog :song="state.selected" @close="state.selected = null" />
+      </div>
+    </Variant>
   </Story>
 </template>
 

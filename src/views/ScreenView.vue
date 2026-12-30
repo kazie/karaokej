@@ -18,6 +18,8 @@ import { formatRoomCode, MAIN_ROOM, type RoomCode } from '../shared/rooms'
 const props = defineProps<{ room: RoomCode }>()
 
 const TITLE_CARD_MS = 6000
+/** Time to read why a song was skipped. The next one starts meanwhile. */
+const PROBLEM_MS = 12_000
 const UP_NEXT_BEFORE_END_MS = 20_000
 const TOOLBAR_HIDE_MS = 3000
 
@@ -35,6 +37,8 @@ const started = ref(false)
 /** The parsed song and the queue item it belongs to. */
 const loaded = shallowRef<{ itemId: string; song: KaraokeSong } | null>(null)
 const showTitleCard = ref(false)
+/** Why a song was just skipped (the session's `lastError`), for as long as it takes to read. */
+const problem = ref<string | null>(null)
 const toolbarVisible = ref(true)
 const player = ref<InstanceType<typeof KaraokePlayer>>()
 
@@ -65,6 +69,19 @@ rememberSettingsChanges(state)
 
 let loadController: AbortController | undefined
 let titleTimer: ReturnType<typeof setTimeout> | undefined
+let problemTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(
+  () => state.value?.lastError,
+  (error, before) => {
+    // A screen that just opened (no `before`) doesn't show an old error, and one that
+    // is over in the session (e.g. after a short pause) still stays long enough to read.
+    if (!error || before === undefined) return
+    problem.value = error
+    clearTimeout(problemTimer)
+    problemTimer = setTimeout(() => (problem.value = null), PROBLEM_MS)
+  },
+)
 
 watch(
   [() => current.value?.id, started] as const,
@@ -151,6 +168,7 @@ onBeforeUnmount(() => {
   loadController?.abort()
   clearTimeout(hideTimer)
   clearTimeout(titleTimer)
+  clearTimeout(problemTimer)
   window.removeEventListener('keydown', onKey)
 })
 </script>
@@ -214,6 +232,10 @@ onBeforeUnmount(() => {
         <strong>{{ upNext.song.title }}</strong>
         <span v-if="upNext.singer"> · 🎤 {{ upNext.singer }}</span>
       </div>
+    </Transition>
+
+    <Transition name="fade">
+      <div v-if="problem" class="problem" role="status">{{ problem }}</div>
     </Transition>
 
     <div v-if="playing && state?.status === 'paused'" class="paused">Paused</div>
@@ -306,6 +328,24 @@ onBeforeUnmount(() => {
   border-radius: var(--radius);
   background: rgb(0 0 0 / 0.65);
   font-size: clamp(0.8rem, 2.2vmin, 1.5rem);
+}
+
+/* Clear of the QR code, and of the title card of the song that starts meanwhile. */
+.problem {
+  position: absolute;
+  right: 2vmin;
+  bottom: 2vmin;
+  max-width: min(48%, 34em);
+  padding: 1em 1.5em;
+  border-radius: var(--radius);
+  background: rgb(0 0 0 / 0.8);
+  font-size: clamp(0.9rem, 2.8vmin, 2rem);
+}
+
+@media (orientation: portrait) {
+  .problem {
+    max-width: 68%;
+  }
 }
 
 .up-next .label {

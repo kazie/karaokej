@@ -58,6 +58,8 @@ function start(state: SessionState, item: QueueItem | null, queue: QueueItem[]):
     playbackRate: 1,
     skippable: false,
     breakEndsAt: null,
+    // After a break, the song before this one is still the one that failed.
+    lastError: state.status === 'break' ? state.lastError : null,
   }
 }
 
@@ -177,7 +179,7 @@ export function reduce(state: SessionState, action: SessionAction, now: number):
     }
     case 'loaded':
       if (!isCurrent(state, action.itemId) || state.status !== 'loading') return state
-      return { ...state, status: 'playing', durationMs: action.durationMs, lastError: null }
+      return { ...state, status: 'playing', durationMs: action.durationMs }
     case 'progress':
       return isCurrent(state, action.itemId)
         ? { ...state, positionMs: action.positionMs, skippable: action.skippable === true }
@@ -190,7 +192,7 @@ export function reduce(state: SessionState, action: SessionAction, now: number):
       if (!isCurrent(state, action.itemId)) return state
       return {
         ...takeBreak(state, now),
-        lastError: `Could not play ${state.current!.song.title}: ${action.message}`,
+        lastError: `Could not play “${state.current!.song.title}”: ${action.message}`,
       }
     case 'screens':
       return { ...state, screens: action.count }

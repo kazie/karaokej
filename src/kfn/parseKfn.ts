@@ -12,7 +12,8 @@ export const KfnEntryType = {
 
 export type KfnHeaderValue = number | Uint8Array
 
-export interface KfnEntry {
+/** An entry in the KFN directory. */
+export interface KfnDirEntry {
   name: string
   type: number
   /** Real (decrypted) size in bytes. */
@@ -21,8 +22,10 @@ export interface KfnEntry {
   offset: number
   /** Stored size; padded to the AES block size when encrypted. */
   storedLength: number
-  flags: number
   encrypted: boolean
+}
+
+export interface KfnEntry extends KfnDirEntry {
   /** Entry contents, decrypted if needed. */
   data: Uint8Array
 }
@@ -36,11 +39,18 @@ export interface KfnMeta {
   source: string
 }
 
-export interface KfnFile {
+/** What a KFN file says about its contents, without the contents. */
+export interface KfnDirectory {
   header: Map<string, KfnHeaderValue>
   meta: KfnMeta
   /** AES key from the FLID header field, or null when absent or all zero. */
   key: Uint8Array | null
+  entries: KfnDirEntry[]
+  /** Where the entries' contents start in the file. */
+  dataStart: number
+}
+
+export interface KfnFile extends KfnDirectory {
   entries: KfnEntry[]
 }
 
@@ -155,15 +165,13 @@ export function parseKfnHeader(input: ArrayBuffer | Uint8Array): Pick<KfnFile, '
   return { header, meta: metaOf(header) }
 }
 
-/** Parse a KaraFun `.kfn` file. */
-export function parseKfn(input: ArrayBuffer | Uint8Array): KfnFile {
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+/** Parse the header and the directory; like {@link parseKfnHeader}, a prefix of the file is enough. */
+export function parseKfnDirectory(bytes: Uint8Array): KfnDirectory {
   const r = new Reader(bytes)
   const header = readMagicAndHeader(r)
-  const key = headerKey(header)
 
   const count = r.u32('directory entry count')
-  const dir: Omit<KfnEntry, 'data' | 'encrypted'>[] = []
+  const entries: KfnDirEntry[] = []
   for (let i = 0; i < count; i++) {
     const nameLen = r.u32(`name length of entry ${i}`)
     const name = decodeText(r.bytesOf(nameLen, `name of entry ${i}`))
@@ -171,42 +179,45 @@ export function parseKfn(input: ArrayBuffer | Uint8Array): KfnFile {
     const length = r.u32(`length of entry ${name}`)
     const offset = r.u32(`offset of entry ${name}`)
     const storedLength = r.u32(`stored length of entry ${name}`)
-    const flags = r.u32(`flags of entry ${name}`)
-    dir.push({ name, type, length, offset, storedLength, flags })
+    const encrypted = (r.u32(`flags of entry ${name}`) & ENCRYPTED_FLAG) !== 0
+    entries.push({ name, type, length, offset, storedLength, encrypted })
   }
-  const base = r.pos
+  return { header, meta: metaOf(header), key: headerKey(header), entries, dataStart: r.pos }
+}
 
-  const entries = dir.map((e): KfnEntry => {
-    const start = base + e.offset
+/** The contents of an entry, or only their start, from as many of its stored bytes. */
+export function entryData(entry: KfnDirEntry, stored: Uint8Array, key: Uint8Array | null): Uint8Array {
+  let data = stored
+  if (entry.encrypted) {
+    if (!key) throw new KfnParseError(`Entry ${entry.name} is encrypted but the file has no key`)
+    if (stored.byteLength % 16 !== 0) {
+      throw new KfnParseError(`Encrypted entry ${entry.name} is not a multiple of the AES block size`)
+    }
+    data = ecb(key, { disablePadding: true }).decrypt(stored)
+  }
+  return data.subarray(0, entry.length)
+}
+
+/** Parse a KaraFun `.kfn` file. */
+export function parseKfn(input: ArrayBuffer | Uint8Array): KfnFile {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  const dir = parseKfnDirectory(bytes)
+  const entries = dir.entries.map((e): KfnEntry => {
+    const start = dir.dataStart + e.offset
     const end = start + e.storedLength
     if (end > bytes.byteLength) {
       throw new KfnParseError(`Entry ${e.name} extends past end of file`)
     }
-    const stored = bytes.subarray(start, end)
-    const encrypted = (e.flags & ENCRYPTED_FLAG) !== 0
-    let data = stored
-    if (encrypted) {
-      if (!key) throw new KfnParseError(`Entry ${e.name} is encrypted but the file has no key`)
-      if (e.storedLength % 16 !== 0) {
-        throw new KfnParseError(`Encrypted entry ${e.name} is not a multiple of the AES block size`)
-      }
-      data = ecb(key, { disablePadding: true }).decrypt(stored)
-    }
-    if (e.length > data.byteLength) {
+    const data = entryData(e, bytes.subarray(start, end), dir.key)
+    if (data.byteLength < e.length) {
       throw new KfnParseError(`Entry ${e.name} is shorter than its declared length`)
     }
-    return { ...e, encrypted, data: data.subarray(0, e.length) }
+    return { ...e, data }
   })
-
-  return {
-    header,
-    key,
-    entries,
-    meta: metaOf(header),
-  }
+  return { ...dir, entries }
 }
 
-export function findEntry(kfn: KfnFile, name: string): KfnEntry | undefined {
+export function findEntry<T extends KfnDirEntry>(kfn: { entries: T[] }, name: string): T | undefined {
   const lower = name.toLowerCase()
   return kfn.entries.find((e) => e.name.toLowerCase() === lower)
 }

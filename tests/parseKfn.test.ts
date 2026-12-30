@@ -6,6 +6,7 @@ import {
   KfnParseError,
   KfnTruncatedError,
   parseKfn,
+  parseKfnDirectory,
   parseKfnHeader,
 } from '../src/kfn/parseKfn'
 
@@ -104,5 +105,22 @@ describe('parseKfnHeader', () => {
 
   it('throws KfnTruncatedError on a too-short prefix', () => {
     expect(() => parseKfnHeader(sample().subarray(0, 20))).toThrow(KfnTruncatedError)
+  })
+})
+
+describe('parseKfnDirectory', () => {
+  /** Where the entries' contents start. */
+  const dataStart = (bytes: Uint8Array) => bytes.length - (6 + 40 + 19)
+
+  it('reads the directory from a file prefix', () => {
+    const bytes = sample()
+    const kfn = parseKfnDirectory(bytes.subarray(0, dataStart(bytes)))
+    expect(kfn.dataStart).toBe(dataStart(bytes))
+    expect(findEntry(kfn, 'song.mp3')).toMatchObject({ type: KfnEntryType.Music, offset: 0, length: 6 })
+  })
+
+  it('throws KfnTruncatedError on a too-short prefix', () => {
+    const bytes = sample()
+    expect(() => parseKfnDirectory(bytes.subarray(0, dataStart(bytes) - 1))).toThrow(KfnTruncatedError)
   })
 })

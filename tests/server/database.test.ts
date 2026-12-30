@@ -1,8 +1,12 @@
+import { statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { migrate, openDb, schemaVersion } from '../../server/db/database'
 import { MIGRATIONS } from '../../server/db/migrations'
+import { Indexer, songId } from '../../server/indexer'
 import { RoomStore } from '../../server/roomStore'
+import { SongRepository } from '../../server/songs'
+import { AVI, kfnBytes, tempLibrary } from './helpers'
 
 describe('migrations', () => {
   it('migrates an empty database to the latest version', () => {
@@ -39,6 +43,27 @@ describe('migrations', () => {
         session: { queue: [], settings: { autoSkipInterludes: true, outline: 'thick', highlight: 'wipe' } },
       },
     ])
+  })
+
+  it('has the next scan find unplayable music in songs indexed before migration 5', async () => {
+    const lib = tempLibrary()
+    try {
+      const { size, mtimeMs } = statSync(lib.write('old.kfn', kfnBytes('Old', '', '', AVI)))
+      const db = new DatabaseSync(':memory:')
+      migrate(db, MIGRATIONS.slice(0, 4))
+      db.prepare(
+        `INSERT INTO songs (id, path, category, title, artist, album, size, mtime_ms, indexed_at)
+         VALUES (?, 'old.kfn', '', 'Old', '', '', ?, ?, 1)`,
+      ).run(songId('old.kfn'), size, Math.trunc(mtimeMs))
+      migrate(db)
+      const songs = new SongRepository(db)
+      const scan = () => new Indexer({ db, songs, root: lib.root }).scan()
+      expect(await scan()).toMatchObject({ added: 0, updated: 1 })
+      expect(songs.byId(songId('old.kfn'))).toMatchObject({ title: 'Old', unplayable: 'AVI' })
+      expect(await scan()).toMatchObject({ updated: 0, unchanged: 1 })
+    } finally {
+      lib.cleanup()
+    }
   })
 
   it('applies only pending migrations', () => {

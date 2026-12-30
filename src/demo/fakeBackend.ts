@@ -63,6 +63,7 @@ function makeCatalog(): Song[] {
       album: i % 4 === 0 ? `Album ${1 + (i % 5)}` : '',
       ...folderOf(path),
       path,
+      unplayable: i === 2 ? 'WMA' : undefined,
     })
   }
   return songs

@@ -1,9 +1,20 @@
 import { createHash } from 'node:crypto'
 import type { Dir } from 'node:fs'
-import { open, opendir, realpath, stat } from 'node:fs/promises'
+import { open, opendir, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import type { ScanStatus } from '../src/shared/protocol'
-import { KfnTruncatedError, parseKfnHeader } from '../src/kfn/parseKfn'
+import {
+  entryData,
+  findEntry,
+  KfnEntryType,
+  KfnParseError,
+  KfnTruncatedError,
+  parseKfnDirectory,
+  parseKfnHeader,
+  type KfnMeta,
+} from '../src/kfn/parseKfn'
+import { sourceFile } from '../src/kfn/parseSongIni'
+import { FORMAT_SCAN, unplayableFormat } from '../src/kfn/song'
 import { errorMessage } from '../src/shared/errors'
 import { folderOf } from '../src/shared/folders'
 import { transaction, type Database } from './db/database'
@@ -13,6 +24,8 @@ import type { SongRepository, SongRow } from './songs'
 const HEADER_READ_SIZES = [64 * 1024, 1024 * 1024]
 const BATCH_SIZE = 200
 const STAT_CONCURRENCY = 16
+/** Modification time of a song that could not be read just now; never matches, so the next scan tries again. */
+const UNREAD = -1
 
 export interface FoundFile {
   /** Relative to the library root, with `/` separators. */
@@ -85,19 +98,47 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
   return results
 }
 
-async function readMeta(absPath: string) {
+async function readAt(fh: FileHandle, position: number, length: number): Promise<Uint8Array> {
+  const buf = new Uint8Array(length)
+  const { bytesRead } = await fh.read(buf, 0, length, position)
+  return buf.subarray(0, bytesRead)
+}
+
+/**
+ * The format of a song's music if browsers can't play it, or null if they can.
+ * Song.ini says which entry the player takes, but reading that as well would slow
+ * down the scan; so if there are several, none of them may be playable.
+ */
+async function readUnplayable(fh: FileHandle, start: Uint8Array): Promise<string | null> {
+  const kfn = parseKfnDirectory(start)
+  const source = findEntry(kfn, sourceFile(kfn.meta.source) ?? '')
+  let format: string | null = null
+  for (const music of kfn.entries.filter((e) => e === source || e.type === KfnEntryType.Music)) {
+    const stored = await readAt(fh, kfn.dataStart + music.offset, Math.min(FORMAT_SCAN, music.storedLength))
+    format = unplayableFormat({ name: music.name, data: entryData(music, stored, kfn.key) })
+    if (!format) return null
+  }
+  return format
+}
+
+async function readSong(absPath: string): Promise<{ meta: KfnMeta; unplayable: string | null }> {
   const fh = await open(absPath, 'r')
   try {
+    let meta: KfnMeta | undefined
     for (const size of HEADER_READ_SIZES) {
-      const buf = new Uint8Array(size)
-      const { bytesRead } = await fh.read(buf, 0, size, 0)
+      const start = await readAt(fh, 0, size)
       try {
-        return parseKfnHeader(buf.subarray(0, bytesRead)).meta
+        meta = parseKfnHeader(start).meta
+        return { meta, unplayable: await readUnplayable(fh, start) }
       } catch (e) {
-        if (!(e instanceof KfnTruncatedError) || bytesRead < size) throw e
+        if (e instanceof KfnTruncatedError && start.length === size) continue
+        if (!meta || !(e instanceof KfnParseError)) throw e
+        break
       }
     }
-    throw new Error('KFN header is too large')
+    if (!meta) throw new KfnParseError('KFN header is too large')
+    // The rest is damaged, but the song still has its title.
+    return { meta, unplayable: null }
   } finally {
     await fh.close()
   }
@@ -116,21 +157,24 @@ export async function indexFile(file: FoundFile, now = Date.now()): Promise<Song
     indexed_at: now,
   }
   try {
-    const meta = await readMeta(file.absPath)
+    const { meta, unplayable } = await readSong(file.absPath)
     return {
       ...base,
       title: meta.title.trim() || fallbackTitle,
       artist: meta.artist.trim(),
       album: meta.album.trim(),
       error: null,
+      unplayable,
     }
   } catch (e) {
     return {
       ...base,
+      mtime_ms: e instanceof KfnParseError ? file.mtimeMs : UNREAD,
       title: fallbackTitle,
       artist: '',
       album: '',
       error: errorMessage(e),
+      unplayable: null,
     }
   }
 }
@@ -212,17 +256,20 @@ export class Indexer {
       this.update({ done })
 
       const upsert = db.prepare(`
-        INSERT INTO songs (id, path, category, subcategory, title, artist, album, size, mtime_ms, indexed_at, error)
-        VALUES (:id, :path, :category, :subcategory, :title, :artist, :album, :size, :mtime_ms, :indexed_at, :error)
+        INSERT INTO songs (id, path, category, subcategory, title, artist, album, size, mtime_ms, indexed_at, error, unplayable)
+        VALUES (:id, :path, :category, :subcategory, :title, :artist, :album, :size, :mtime_ms, :indexed_at, :error, :unplayable)
         ON CONFLICT (path) DO UPDATE SET
           category = excluded.category, subcategory = excluded.subcategory,
           title = excluded.title, artist = excluded.artist,
           album = excluded.album, size = excluded.size, mtime_ms = excluded.mtime_ms,
-          indexed_at = excluded.indexed_at, error = excluded.error`)
+          indexed_at = excluded.indexed_at, error = excluded.error,
+          unplayable = excluded.unplayable`)
       // Read headers in parallel one chunk at a time, then write each chunk in a single transaction.
       for (let i = 0; i < changed.length; i += batchSize) {
         const rows = await mapLimit(changed.slice(i, i + batchSize), concurrency, (f) => indexFile(f))
-        transaction(db, () => rows.forEach((r) => upsert.run({ ...r })))
+        // What is known about a song is better than nothing.
+        const read = rows.filter((r) => r.mtime_ms !== UNREAD || !known.has(r.path))
+        transaction(db, () => read.forEach((r) => upsert.run({ ...r })))
         done += rows.length
         this.update({ done, songCount: songs.count() })
       }

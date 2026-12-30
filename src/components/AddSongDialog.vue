@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { songDetails } from '../format'
+import { songDetails, unplayableReason } from '../format'
 import { MAX_SINGER_LENGTH, type Song } from '../shared/protocol'
 
 const props = defineProps<{ song: Song | null }>()
@@ -42,29 +42,37 @@ function add(): void {
 
 <template>
   <dialog ref="dialog" class="dialog" @close="emit('close')" @click.self="dialog?.close()">
-    <form v-if="song" method="dialog" @submit.prevent="add">
+    <template v-if="song">
       <h2>{{ song.title }}</h2>
       <p class="meta">{{ songDetails(song) }}</p>
-      <label>
-        Who's singing? <span class="optional">(optional)</span>
-        <input
-          v-model="singer"
-          class="input"
-          type="text"
-          :maxlength="MAX_SINGER_LENGTH"
-          autocomplete="nickname"
-          placeholder="Your name"
-        />
-      </label>
-      <label class="switch">
-        <input v-model="ball" type="checkbox" />
-        Bouncing ball over the lyrics
-      </label>
-      <div class="actions">
-        <button type="button" class="btn-secondary" @click="dialog?.close()">Cancel</button>
-        <button type="submit" class="btn-primary">Add to queue</button>
-      </div>
-    </form>
+      <template v-if="song.unplayable">
+        <p><strong>This song can’t be played here.</strong> {{ unplayableReason(song.unplayable) }}</p>
+        <div class="actions">
+          <button type="button" class="btn-secondary" @click="dialog?.close()">Close</button>
+        </div>
+      </template>
+      <form v-else method="dialog" @submit.prevent="add">
+        <label>
+          Who's singing? <span class="optional">(optional)</span>
+          <input
+            v-model="singer"
+            class="input"
+            type="text"
+            :maxlength="MAX_SINGER_LENGTH"
+            autocomplete="nickname"
+            placeholder="Your name"
+          />
+        </label>
+        <label class="switch">
+          <input v-model="ball" type="checkbox" />
+          Bouncing ball over the lyrics
+        </label>
+        <div class="actions">
+          <button type="button" class="btn-secondary" @click="dialog?.close()">Cancel</button>
+          <button type="submit" class="btn-primary">Add to queue</button>
+        </div>
+      </form>
+    </template>
   </dialog>
 </template>
 
