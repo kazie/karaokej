@@ -329,12 +329,14 @@ function parseEffect(section: string, s: IniSection): Effect {
   return { ...common, kind: 'other', id }
 }
 
+/** The file name in a `Source` like `1,I,file.mp3`; it may contain commas itself. */
+export const sourceFile = (source: string): string | null =>
+  source.split(',').slice(2).join(',').trim() || null
+
 export function parseSongIni(text: string): SongIni {
   const sections = parseIni(text)
   const general = sections.get('General') ?? new Map<string, string>()
-  const source = general.get('Source') ?? ''
-  // Source looks like "1,I,file.mp3"; the file name itself may contain commas.
-  const musicFile = source.split(',').slice(2).join(',').trim() || null
+  const musicFile = sourceFile(general.get('Source') ?? '')
 
   const effects: Effect[] = []
   const effectCount = int(general.get('EffectCount'), 0)

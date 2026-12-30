@@ -13,6 +13,8 @@ export interface Song {
   subcategory: string
   /** Path relative to the library root. */
   path: string
+  /** The format of its music, e.g. `WMA`, if browsers can't play that. */
+  unplayable?: string
 }
 
 export interface QueueItem {
@@ -149,6 +151,7 @@ export interface SessionState {
   breakEndsAt: number | null
   settings: SessionSettings
   screens: number
+  /** Why the song before this one could not be played. */
   lastError: string | null
   scan: ScanStatus
 }

@@ -101,7 +101,12 @@ describe('session reducer', () => {
       { type: 'failed', itemId: 'a', message: 'bad file' },
     )
     expect(s.current?.id).toBe('b')
-    expect(s.lastError).toBe('Could not play a: bad file')
+    expect(s.lastError).toBe('Could not play “a”: bad file')
+
+    // There is time to read it while the next song plays.
+    const playing = reduce(s, { type: 'loaded', itemId: 'b', durationMs: 1000 })
+    expect(playing.lastError).toBe(s.lastError)
+    expect(reduce(playing, { type: 'ended', itemId: 'b' }).lastError).toBeNull()
   })
 })
 
@@ -213,8 +218,13 @@ describe('breaks between songs', () => {
     expect(reduce(direct, { type: 'ended', itemId: 'a' }).status).toBe('break')
     expect(reduce(direct, { type: 'failed', itemId: 'a', message: 'x' })).toMatchObject({
       status: 'break',
-      lastError: 'Could not play a: x',
+      lastError: 'Could not play “a”: x',
     })
+    // The reason outlasts the break, until the next song is over as well.
+    const failed = reduce(playing(), { type: 'failed', itemId: 'a', message: 'x' })
+    const next = reduce(failed, { type: 'breakOver' })
+    expect(next).toMatchObject({ current: { id: 'b' }, lastError: 'Could not play “a”: x' })
+    expect(reduce(next, { type: 'ended', itemId: 'b' }).lastError).toBeNull()
   })
 
   it('lets the queue change meanwhile', () => {

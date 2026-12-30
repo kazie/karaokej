@@ -38,8 +38,14 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <ul class="songs">
     <li v-for="song in songs" :key="song.id">
-      <button type="button" class="song" @click="emit('select', song)">
+      <button
+        type="button"
+        class="song"
+        :class="{ unplayable: song.unplayable }"
+        @click="emit('select', song)"
+      >
         <span class="title">{{ song.title }}</span>
+        <span v-if="song.unplayable" class="mark">Can’t be played</span>
         <span class="meta">{{ songDetails(song) }}</span>
       </button>
     </li>
@@ -80,6 +86,15 @@ onBeforeUnmount(() => observer?.disconnect())
 
 .title {
   font-weight: 600;
+}
+
+.unplayable .title {
+  color: var(--muted);
+}
+
+.mark {
+  font-size: 0.85em;
+  color: var(--warning);
 }
 
 .meta {

@@ -258,12 +258,12 @@ const ASF_HEADER = [0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11]
 const ASF_VIDEO_STREAM = [
   0xc0, 0xef, 0x19, 0xbc, 0x4d, 0x5b, 0xcf, 0x11, 0xa8, 0xfd, 0x00, 0x80, 0x5f, 0x5c, 0x44, 0x2b,
 ]
-/** ASF stream declarations sit in the header, near the start of the file. */
-const ASF_HEADER_SCAN = 64 * 1024
+/** How much of a file {@link sniffMime} looks at, in bytes: ASF streams are declared near the start. */
+export const FORMAT_SCAN = 64 * 1024
 
 /** Whether an ASF file declares a video stream (WMV) rather than only audio (WMA). */
 function asfHasVideo(data: Uint8Array): boolean {
-  const b = data.subarray(0, ASF_HEADER_SCAN)
+  const b = data.subarray(0, FORMAT_SCAN)
   const end = b.length - ASF_VIDEO_STREAM.length
   // Jump between candidate first bytes, then compare the rest.
   for (
@@ -278,32 +278,43 @@ function asfHasVideo(data: Uint8Array): boolean {
   return false
 }
 
-/**
- * Media type from the file's content, falling back to its name. KaraFun files
- * often carry MP4 or WebM video under an `.avi` name.
- */
-export function sniffMime(entry: Pick<KfnEntry, 'name' | 'data'>): string {
-  const b = entry.data
+/** Media type from the file's content, or null if it isn't one we know. */
+function sniffContent({ name, data: b }: Pick<KfnEntry, 'name' | 'data'>): string | null {
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm'
-  if (ascii(b, 4, 8) === 'ftyp') return entry.name.toLowerCase().endsWith('.m4a') ? 'audio/mp4' : 'video/mp4'
+  if (ascii(b, 4, 8) === 'ftyp') return name.toLowerCase().endsWith('.m4a') ? 'audio/mp4' : 'video/mp4'
   if (ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'AVI ') return 'video/x-msvideo'
+  if (ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'WAVE') return 'audio/wav'
+  if (ascii(b, 0, 4) === 'OggS') return 'audio/ogg'
   if (ascii(b, 0, 4) === 'fLaC') return 'audio/flac'
   if (ascii(b, 0, 3) === 'ID3' || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0)) return 'audio/mpeg'
   if (ASF_HEADER.every((byte, i) => b[i] === byte)) {
     // ASF holds both WMA music and WMV video; the header says which streams it has.
     return asfHasVideo(b) ? 'video/x-ms-wmv' : 'audio/x-ms-wma'
   }
-  return mimeType(entry.name)
+  return null
+}
+
+/**
+ * Media type from the file's content, falling back to its name. KaraFun files
+ * often carry MP4 or WebM video under an `.avi` name.
+ */
+export function sniffMime(entry: Pick<KfnEntry, 'name' | 'data'>): string {
+  return sniffContent(entry) ?? mimeType(entry.name)
 }
 
 /** Music formats no browser plays, with a name to tell the user. */
-const UNPLAYABLE_MUSIC: Record<string, string> = { 'audio/x-ms-wma': 'WMA', 'video/x-ms-wmv': 'WMV' }
-
-/** Why `music` can't be played in a browser, or null if it can (as far as we know). */
-export function unplayableMusic(music: Pick<KfnEntry, 'name' | 'data'>): string | null {
-  const format = UNPLAYABLE_MUSIC[sniffMime(music)]
-  return format ? `This song’s music is ${format}, which browsers can’t play` : null
+const UNPLAYABLE_MUSIC: Record<string, string> = {
+  'audio/x-ms-wma': 'WMA',
+  'video/x-ms-wmv': 'WMV',
+  'video/x-msvideo': 'AVI',
 }
+
+/**
+ * The name of the music's format if browsers can't play it, or null if they can (as far as
+ * we know). Only its content tells: a misleading name must not keep a song from being played.
+ */
+export const unplayableFormat = (music: Pick<KfnEntry, 'name' | 'data'>): string | null =>
+  UNPLAYABLE_MUSIC[sniffContent(music) ?? ''] ?? null
 
 export function entryBlob(entry: KfnEntry): Blob {
   return new Blob([entry.data as Uint8Array<ArrayBuffer>], { type: sniffMime(entry) })

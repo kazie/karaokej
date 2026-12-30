@@ -45,6 +45,7 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 
 - **Rooms:** anyone who can reach the server can create a room, unless there is a site password (see below). Its code is what keeps others out. A room is removed when nobody has been connected to it for 12 hours. Queues survive a server restart. A new room starts with the settings of the last room you set up in the same browser. `/screen` and `/remote` lead to the **main room**, which always exists and is shared by everyone.
 - **Screen:** browsers only allow sound after a click, so press **Start** once. Fullscreen can be toggled from the toolbar, which appears when you move the mouse, or by double-clicking or pressing `F`. The screen device plays the music, so it must stay awake: the screen asks the browser to keep the display on, but if you use a phone or tablet as the screen, also set its auto-lock to "never" while plugged in. Keep the screen tab visible, because browsers pause media loading in background tabs.
+- **Songs that can't be played:** browsers can't play music in old Windows formats (WMA, WMV and real AVI), although KaraFun can. The song list marks those songs. To make one work, convert its music to MP3 or FLAC and replace the file. The mark goes away once the library has been read again: at a restart, or with `KARAOKEJ_RESCAN_MINUTES` set.
 - **Site password (optional):** set `KARAOKEJ_PASSWORD` when the server is reachable from the internet. Pick a long one, because attempts are not limited. Hosts enter it once per browser. Changing it asks everyone again, while existing rooms keep working for people with the code.
 - **Pause between songs:** off by default; set its length in seconds under ⚙ on a remote (up to an hour), and whether it also follows a skipped song. The screen shows who is next with a countdown. A remote can start the next song at once, or hold the pause until someone starts it.
 - **Joining during a song:** the big QR code shows when nothing plays. To keep a small one in the corner during songs as well, turn it on under ⚙ on a remote, in the screen's toolbar, or by pressing `Q` on the screen.
@@ -88,7 +89,7 @@ pnpm e2e            # Playwright, in the Nix dev shell; run `pnpm build` first
 pnpm lint && pnpm format:check && pnpm typecheck
 ```
 
-- `src/kfn/`: the KFN parser, shared by the browser (which plays the files) and the server (which reads headers for the index)
+- `src/kfn/`: the KFN parser, shared by the browser (which plays the files) and the server (which reads titles and music formats for the index)
 - `src/shared/protocol.ts`: the REST and WebSocket types
 - `server/`: Hono app, SQLite (`node:sqlite`) with plain SQL migrations, the incremental indexer, the rooms, and the session reducer
 - `src/views/`: `ScreenView` and `RemoteView`

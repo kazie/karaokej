@@ -14,6 +14,8 @@ export interface SongRow {
   mtime_ms: number
   indexed_at: number
   error: string | null
+  /** See `Song.unplayable`. */
+  unplayable: string | null
 }
 
 export interface SearchOptions {
@@ -37,6 +39,7 @@ export function toSong(row: SongRow): Song {
     category: row.category,
     subcategory: row.subcategory,
     path: row.path,
+    unplayable: row.unplayable ?? undefined,
   }
 }
 

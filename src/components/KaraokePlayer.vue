@@ -4,7 +4,7 @@ import BackgroundLayer from './BackgroundLayer.vue'
 import InterludeOverlay from './InterludeOverlay.vue'
 import LyricsStage from './LyricsStage.vue'
 import { still } from '../kfn/effects'
-import { entryBlob, unplayableMusic, type KaraokeSong } from '../kfn/song'
+import { entryBlob, unplayableFormat, type KaraokeSong } from '../kfn/song'
 import { useValue, type Clock } from '../composables/useValue'
 import { useObjectUrl } from '../composables/useObjectUrl'
 import { buildGaps, countdownStart, gapAt, type Gap } from '../kfn/timeline'
@@ -19,6 +19,7 @@ import type {
   SungLinesMode,
   TextWeight,
 } from '../shared/protocol'
+import { unplayableReason } from '../format'
 import { errorMessage, isAbortError } from '../shared/errors'
 
 const props = withDefaults(
@@ -92,9 +93,11 @@ const time = ref(0)
 /** Children read the time through this, so they don't re-render on every frame (see Clock). */
 const clock: Clock = () => time.value
 /** Why the song's music can't play in a browser (e.g. WMA), or null. */
-const musicProblem = computed(() =>
-  props.song.music ? unplayableMusic(props.song.music) : 'This file has no music track',
-)
+const musicProblem = computed(() => {
+  if (!props.song.music) return 'This file has no music track'
+  const format = unplayableFormat(props.song.music)
+  return format && unplayableReason(format)
+})
 const musicUrl = useObjectUrl(() =>
   props.song.music && !musicProblem.value ? entryBlob(props.song.music) : null,
 )
