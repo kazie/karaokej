@@ -123,6 +123,16 @@ export interface SongIniLyrics {
   inactiveColor?: string
   frameColor?: string
   inactiveFrameColor?: string
+  alignment?: 'Left' | 'Center' | 'Right'
+  /** How far the lyrics are from their usual place; positive is right and up. */
+  offsetX?: number
+  offsetY?: number
+  /** Width of the letters, relative to the usual one. */
+  aspectRatio?: number
+  /** How the lines move, e.g. `Still`. */
+  trajectory?: string
+  /** What happens to each syllable as it is sung, e.g. `JumpOneTime`. */
+  selTextEffect?: string
   /** `AnimN` values (`<cs>|<Action>:<k=v,...>`) for the lyrics effect. */
   lyricsAnims?: string[]
 }
@@ -160,8 +170,12 @@ function lyricsEffect(o: SongIniLyrics): string[] {
     `FrameColor=${o.frameColor ?? '#000000FF'}`,
     `InactiveFrameColor=${o.inactiveFrameColor ?? '#CF5650FF'}`,
     'FrameType=Frame3',
-    'Alignment=Center',
-    'Trajectory=PlainBottomToTop*1.000000*1.000000*1.000000*1.000000',
+    `Alignment=${o.alignment ?? 'Center'}`,
+    `OffsetX=${o.offsetX ?? 0}`,
+    `OffsetY=${o.offsetY ?? 0}`,
+    `AspectRatio=${o.aspectRatio ?? 1}`,
+    `Trajectory=${o.trajectory ?? 'PlainBottomToTop'}*1.000000*1.000000*1.000000*1.000000`,
+    `SelTextEffect=${o.selTextEffect ?? 'NoEffect'}*2.000000*1.000000*1.000000*1.000000`,
     ...animLines(o.lyricsAnims),
     `TextCount=${o.texts.length}`,
     ...o.texts.map((t, i) => `Text${i}=${t}`),

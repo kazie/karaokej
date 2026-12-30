@@ -8,8 +8,6 @@ import {
   lineMotion,
   mixColor,
   transitionKind,
-  NO_SEL_TEXT_EFFECT,
-  pushAt,
   scrollSpeed,
   selTextEffect,
   still,
@@ -98,17 +96,6 @@ describe('fontWeight', () => {
   })
 })
 
-describe('pushAt', () => {
-  it('pushes a syllable away and back in half a second', () => {
-    expect([-1, 0, 500, 5000].map((ms) => pushAt(ms, 1))).toEqual(Array(4).fill(undefined))
-    expect(pushAt(250, 1)).toEqual({ x: 0.5, y: 0.65, scale: 0.94 })
-  })
-
-  it('pushes further with a higher intensity', () => {
-    expect(pushAt(250, 2)).toEqual({ x: 1, y: 1.3, scale: 0.88 })
-  })
-})
-
 describe('imageColor / selTextEffect', () => {
   it('reads opacity and tint from #RRGGBBAA', () => {
     expect(imageColor('#FFFFFFFF')).toEqual({ opacity: 1, tint: null })
@@ -120,8 +107,8 @@ describe('imageColor / selTextEffect', () => {
   it('reads the effect name and clamps its intensity', () => {
     expect(selTextEffect('LittleShake*8.000000*1.000000*1*1')).toEqual({ name: 'LittleShake', intensity: 3 })
     expect(selTextEffect('JumpOneTime*2.000000')).toEqual({ name: 'JumpOneTime', intensity: 2 })
-    expect(selTextEffect('')).toBe(NO_SEL_TEXT_EFFECT)
-    expect(selTextEffect('NoEffect*1.000000*1.000000*1*1')).toBe(NO_SEL_TEXT_EFFECT)
+    expect(selTextEffect('')).toEqual({ name: '', intensity: 1 })
+    expect(selTextEffect('NoEffect*1.000000*1.000000*1*1')).toEqual({ name: 'NoEffect', intensity: 1 })
   })
 })
 
@@ -130,8 +117,9 @@ describe('lineMotion', () => {
     expect(lineMotion({ name: 'PlainBottomToTop', speed: 1 }, 'song')).toBe('up')
     expect(lineMotion({ name: 'PlainTopToBottom', speed: 1 }, 'song')).toBe('down')
     expect(lineMotion({ name: 'Still', speed: 1 }, 'song')).toBe('still')
-    expect(lineMotion({ name: 'CrazyCircles', speed: 1 }, 'song')).toBe('up')
+    expect(lineMotion({ name: 'SomethingNew', speed: 1 }, 'song')).toBe('up')
     expect(lineMotion(undefined, 'song')).toBe('up')
+    expect(lineMotion({ name: 'Still', speed: 1 }, 'up')).toBe('up')
   })
 })
 

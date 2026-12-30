@@ -49,13 +49,12 @@ describe('wipe and bouncing ball', () => {
   })
 
   it('has the ball follow each syllable less and less until the next one starts', () => {
-    const [first, second, , last] = line.syllables
     const follows = (t: number) => ballAt(line, edges, t)!.follows
     expect(follows(999)).toBeUndefined()
-    expect(follows(1000)).toEqual({ syllable: first, share: 1 })
-    expect(follows(1250)).toEqual({ syllable: first, share: 0.5 })
-    expect(follows(1500)).toEqual({ syllable: second, share: 1 })
-    expect(follows(10_000)).toEqual({ syllable: last, share: 0 })
+    expect(follows(1000)).toEqual({ index: 0, share: 1 })
+    expect(follows(1250)).toEqual({ index: 0, share: 0.5 })
+    expect(follows(1500)).toEqual({ index: 1, share: 1 })
+    expect(follows(10_000)).toEqual({ index: line.syllables.length - 1, share: 0 })
   })
 
   it('needs a measurement for every syllable', () => {

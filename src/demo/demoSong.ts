@@ -105,6 +105,8 @@ function mixedEncoding(ini: string): Uint8Array {
   )
 }
 
+const DEMO_COLORS = { inactiveColor: '#F9F8F4FF', frameColor: '#010101FF' }
+
 /** A complete synthetic KFN file for stories and manual testing. */
 export function makeDemoKfn(options: { encrypted?: boolean } = {}): Uint8Array {
   const syncs = demoSyncs()
@@ -122,8 +124,7 @@ export function makeDemoKfn(options: { encrypted?: boolean } = {}): Uint8Array {
     texts: DEMO_TEXTS,
     syncs,
     activeColor: '#C7E55CFF',
-    inactiveColor: '#F9F8F4FF',
-    frameColor: '#010101FF',
+    ...DEMO_COLORS,
     inactiveFrameColor: '#1E4D42FF',
     backgroundAnims: [
       `${verse2 - 150}|ChgBgImg:LibImage=demo2.svg,Effect=AlphaBlending,TransitionTime=1.5,TransType=Smooth`,
@@ -134,7 +135,7 @@ export function makeDemoKfn(options: { encrypted?: boolean } = {}): Uint8Array {
     ],
     lyricsAnims: [
       `${verse2}|ChgColActiveColor:TargetColor=#FFB347FF,FadeTime=1`,
-      `${lastLine}|ChgSelTextEffect:Trajectory=LittleShake*1.000000*1.000000*1.000000*1.000000`,
+      `${lastLine}|ChgSelTextEffect:Trajectory=JumpOneTime*1.000000*1.000000*1.000000*1.000000`,
     ],
   })
   return packDemo('Demo Song', ini, syncs, options.encrypted)
@@ -189,18 +190,17 @@ export const DUET_LINES = {
 
 /** A synthetic duet KFN, for trying out how lyrics come and go per singer. */
 export function makeDuetDemoKfn(): Uint8Array {
-  const colors = { inactiveColor: '#F9F8F4FF', frameColor: '#010101FF' }
   return packTracks('Duet Demo', 'demo2.svg', [
     {
       ...pacedLines(DUET_LINES.first),
-      ...colors,
+      ...DEMO_COLORS,
       caption: 'Singer one',
       activeColor: '#C7E55CFF',
       inactiveFrameColor: '#1E4D42FF',
     },
     {
       ...pacedLines(DUET_LINES.second),
-      ...colors,
+      ...DEMO_COLORS,
       caption: 'Singer two',
       activeColor: '#FF8FB1FF',
       inactiveFrameColor: '#5A1E3AFF',
@@ -222,6 +222,32 @@ function packTracks(title: string, backgroundImage: string, tracks: SongIniLyric
   })
   const syncs = [...new Set(tracks.flatMap((t) => t.syncs))].sort((a, b) => a - b)
   return packDemo(title, ini, syncs)
+}
+
+/** A synthetic KFN whose words fly as they are sung: those of one singer at the side, and those of one whose lines circle. */
+export function makeFlyingDemoKfn(): Uint8Array {
+  return packTracks('Flying Demo', 'demo.svg', [
+    {
+      ...pacedLines([
+        [150, 'These words zoom past'],
+        [450, 'and so do these'],
+      ]),
+      ...DEMO_COLORS,
+      activeColor: '#C7E55CFF',
+      alignment: 'Left',
+      offsetX: -20,
+      offsetY: -6,
+      aspectRatio: 1.4,
+      selTextEffect: 'ZoomIn',
+    },
+    {
+      ...pacedLines([[250, 'This line runs in cir/cles']]),
+      ...DEMO_COLORS,
+      activeColor: '#FF8FB1FF',
+      trajectory: 'CrazyCircles',
+      selTextEffect: 'JumpOneTime',
+    },
+  ])
 }
 
 const TOGETHER = [2300, 'All of us to/geth/er now'] as const
@@ -251,8 +277,7 @@ export function makeGroupDemoKfn(): Uint8Array {
       ...pacedLines(s.lines),
       caption: s.caption,
       activeColor: s.color,
-      inactiveColor: '#F9F8F4FF',
-      frameColor: '#010101FF',
+      ...DEMO_COLORS,
       inactiveFrameColor: '#2A2A2AFF',
     })),
   )

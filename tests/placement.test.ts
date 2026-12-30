@@ -286,6 +286,44 @@ describe('layOutTracks', () => {
     expect(layOut(crossing, { singers: 'overlap' }).tracks).toEqual(alone)
   })
 
+  it('lets lines fly at a time of their own, over everyone else, unless all lyrics scroll up', () => {
+    const quick = [10, 10.2, 10.4, 10.6]
+    const tracks = [singer({ at: quick }), singer({ at: quick, trajectory: 'CrazyCircles', speed: 2 })]
+    for (const scrolling of ['smooth', 'lines'] as const) {
+      const { apart, tracks: layouts } = layOut(tracks, { scrolling })
+      expect(apart).toBe(false)
+      const { unit, flight, places, path } = layouts[1]!
+      expect([unit, flight]).toEqual(['seconds', 'CrazyCircles'])
+      // Twice as fast, and none makes room for another.
+      quick.forEach((at, i) => expect(places[i]! - scrollPosition(path, 10_000)).toBeCloseTo((at - 10) * 2))
+    }
+
+    const up = layOut(tracks, { motion: 'up' }).tracks
+    expect(up[0]!.path).toBe(up[1]!.path)
+    const apart = layOut(tracks, { singers: 'apart' }).tracks
+    expect(apart.map(({ unit, flight }) => [unit, flight])).toEqual([
+      ['rows', undefined],
+      ['rows', undefined],
+    ])
+  })
+
+  it('lets lines fly all the time or not at all', () => {
+    const changes = (name: string, speed: number) => {
+      const track = singer({ at: [10, 10.2, 30], trajectory: 'CrazyCircles' })
+      track.effects.trajectory.push(from(20_000, { name, speed }))
+      return layOut([track]).tracks[0]!
+    }
+    const faster = changes('CrazyCircles', 3)
+    expect(faster.flight).toBe('CrazyCircles')
+    expect(speedAt(faster.path, 15)).toBeCloseTo(1)
+    expect(speedAt(faster.path, 25)).toBeCloseTo(3)
+
+    // Scrolling lines make room for each other.
+    const scrolls = changes('PlainBottomToTop', 1)
+    expect(scrolls.flight).toBeUndefined()
+    expect(scrolls.places[1]! - scrolls.places[0]!).toBeGreaterThan(0.5)
+  })
+
   it('keeps the height of singers who do not share rows', () => {
     const raised = (tracks: LyricsTrack[], scrolling: LayoutOptions['scrolling']) =>
       layOut(tracks, { scrolling }).tracks.map((t) => t.raised)
