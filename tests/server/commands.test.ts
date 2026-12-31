@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ChangeKind, FieldChanges } from '../../server/auditLog'
-import { runCommand, type CommandContext } from '../../server/commands'
+import type { CommandContext } from '../../server/commands'
 import { openDb, type Database } from '../../server/db/database'
 import { MIGRATIONS } from '../../server/db/migrations'
 import { Indexer } from '../../server/indexer'
 import { SongRepository } from '../../server/songs'
 import { folderOf } from '../../src/shared/folders'
-import { kfnBytes, tempLibrary, WEEK } from './helpers'
+import { kfnBytes, startCommand, tempLibrary, WEEK } from './helpers'
 
 const NOW = Temporal.Instant.from('2026-12-31T12:00:00Z')
 
@@ -28,20 +28,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-async function runWith(context: Partial<CommandContext>, ...args: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await runCommand(args, {
-    dbPath,
-    missingPeriod: WEEK,
-    now: NOW,
-    timeZone: 'Europe/Stockholm',
-    out: (text) => out.push(text),
-    err: (text) => err.push(text),
-    ...context,
-  })
-  return { code, stdout: out.join('\n'), stderr: err.join('\n') }
-}
+const runWith = (context: Partial<CommandContext>, ...args: string[]) =>
+  startCommand({ dbPath, now: NOW, timeZone: 'Europe/Stockholm', ...context }, ...args).done
 
 const run = (...args: string[]) => runWith({}, ...args)
 

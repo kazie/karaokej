@@ -37,9 +37,8 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 | `PORT`                    | `3000`             | HTTP port.                                                                                                                                                                                      |
 | `HOST`                    | all interfaces     | Listen address.                                                                                                                                                                                 |
 | `KARAOKEJ_PUBLIC_URL`     | screen's address   | URL phones should open, used for the QR code. When not set, the QR code uses the address the screen was opened on.                                                                              |
-| `KARAOKEJ_RESCAN_MINUTES` | `0`                | Re-index periodically. `0` means only at startup and on `POST /api/library/rescan`.                                                                                                             |
+| `KARAOKEJ_RESCAN_MINUTES` | `0`                | Re-index periodically. `0` means only at startup and with the `rescan` command.                                                                                                                 |
 | `KARAOKEJ_MISSING_DAYS`   | `7`                | Days that a song whose file is gone stays in the list, marked as missing. `0` removes it at once.                                                                                               |
-| `KARAOKEJ_ADMIN_TOKEN`    | (none)             | Enables `POST /api/library/rescan`, which must send it as `Authorization: Bearer <token>`. Use a long random string of letters and digits.                                                      |
 | `KARAOKEJ_PASSWORD`       | (none)             | Site password, needed to create rooms and to use the main room. Guests only need a room code. Without it, anyone who can reach the server can do both, and can search and download the library. |
 | `TZ`                      | (system's)         | Time zone of the times that the `karaokej` command prints, such as `Europe/Stockholm`. A container's clock is in UTC, and an unknown name also gives UTC.                                       |
 
@@ -47,7 +46,7 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 
 - **Rooms:** anyone who can reach the server can create a room, unless there is a site password (see below). Its code is what keeps others out. A room is removed when nobody has been connected to it for 12 hours. Queues survive a server restart. A new room starts with the settings of the last room you set up in the same browser. `/screen` and `/remote` lead to the **main room**, which always exists and is shared by everyone.
 - **Screen:** browsers only allow sound after a click, so press **Start** once. Fullscreen can be toggled from the toolbar, which appears when you move the mouse, or by double-clicking or pressing `F`. The screen device plays the music, so it must stay awake: the screen asks the browser to keep the display on, but if you use a phone or tablet as the screen, also set its auto-lock to "never" while plugged in. Keep the screen tab visible, because browsers pause media loading in background tabs.
-- **Songs that can't be played:** browsers can't play music in old Windows formats (WMA, WMV and real AVI), although KaraFun can. The song list marks those songs. To make one work, convert its music to MP3 or FLAC and replace the file. The mark goes away once the library has been read again: at a restart, or with `KARAOKEJ_RESCAN_MINUTES` set.
+- **Songs that can't be played:** browsers can't play music in old Windows formats (WMA, WMV and real AVI), although KaraFun can. The song list marks those songs. To make one work, convert its music to MP3 or FLAC and replace the file. The mark goes away once the library has been read again: with `karaokej rescan` (see [Looking after the server](#looking-after-the-server)), at a restart, or with `KARAOKEJ_RESCAN_MINUTES` set.
 - **Missing songs:** when the library is read and a song's file is gone, the song list marks the song **File is missing**, and it can't be queued. If the file comes back, the mark goes away. After 7 days (`KARAOKEJ_MISSING_DAYS`), the next reading of the library removes the song. Songs that you delete on purpose are also marked for that time. If a copy of the file is still in the library, the deleted one is removed at once instead. A song that was only renamed or moved to another folder gets its new place at once, even if the file's date changed. A file that you both change and rename counts as a new song. The first reading after you upgrade from an older version reads every file again, and it can't follow files that were moved during the upgrade.
 - **Site password (optional):** set `KARAOKEJ_PASSWORD` when the server is reachable from the internet. Pick a long one, because attempts are not limited. Hosts enter it once per browser. Changing it asks everyone again, while existing rooms keep working for people with the code.
 - **Pause between songs:** off by default; set its length in seconds under ⚙ on a remote (up to an hour), and whether it also follows a skipped song. The screen shows who is next with a countdown. A remote can start the next song at once, or hold the pause until someone starts it.
@@ -84,13 +83,26 @@ Notes:
 
 ## Looking after the server
 
-The `karaokej` command shows what happened to the song files, and which songs need attention. With the service above, run it inside the container:
+The `karaokej` command shows what happened to the song files and which songs need attention, and has the library read again. With the service above, run it inside the container:
 
 ```sh
 podman exec karaokej karaokej log --since 7d
 ```
 
-Without a container, run `pnpm build` once, and then `pnpm cli log --since 7d`. It reads the database that `KARAOKEJ_DB` points at, and it works whether the server is running or not. `problems` also needs the same `KARAOKEJ_MISSING_DAYS` as the server, if you changed it. Run it as the same user as the server.
+Without a container, run `pnpm build` once, and then `pnpm cli log --since 7d`. It reads the database that `KARAOKEJ_DB` points at, and all but `rescan` work whether the server is running or not. `problems` also needs the same `KARAOKEJ_MISSING_DAYS` as the server, if you changed it. Run it as the same user as the server.
+
+`karaokej rescan` reads the library now, for when you have added or changed files, and waits until that is done:
+
+```
+Scanning…
+Done in 3 s: 2,145 files, 2 added, 0 changed, 1 moved, 1 missing, 0 back, 0 removed.
+```
+
+If a scan is already running, it waits for that one instead. Files that you added after that scan started may need another `rescan`. If songs in the list couldn't be reached, they are kept, and it also says how many and what couldn't be read.
+
+The running server does the scan, so it has to be running. The command reaches it through a Unix socket next to the database, `<KARAOKEJ_DB>.sock`, which only the server's own user can use. Nothing about it can be reached over the network. The path of a socket can be about 100 characters at most: with a longer one, the server logs a warning and runs without the command.
+
+The command replaces `POST /api/library/rescan` and `KARAOKEJ_ADMIN_TOKEN`, which are gone. Change scripts that send that request to run `karaokej rescan`. If you have a service from an earlier version, copy the new `karaokej.service` as in [Deploy](#deploy-with-podman-and-systemd-user-service) and run `systemctl --user daemon-reload`: the old one still passes the token on to the container. A token left in `karaokej.env` is ignored.
 
 `karaokej log` shows what happened to the song files, newest first:
 
@@ -171,7 +183,7 @@ pnpm lint && pnpm format:check && pnpm typecheck
 
 - `src/kfn/`: the KFN parser, shared by the browser (which plays the files) and the server (which reads titles and music formats for the index)
 - `src/shared/protocol.ts`: the REST and WebSocket types
-- `server/`: Hono app, SQLite (`node:sqlite`) with plain SQL migrations, the incremental indexer, the rooms, the session reducer, and the `karaokej` command (`cli.ts`)
+- `server/`: Hono app, SQLite (`node:sqlite`) with plain SQL migrations, the incremental indexer, the rooms, the session reducer, and the `karaokej` command (`cli.ts`, which asks the running server for a scan through `control.ts`)
 - `src/views/`: `ScreenView` and `RemoteView`
 - `histoire.offline.ts`: keeps the Histoire UI offline by dropping its Google Fonts import and serving its icons from local `@iconify-json/*` sets instead of the Iconify API
 

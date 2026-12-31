@@ -2,6 +2,7 @@ import { mkdtempSync, mkdirSync, renameSync, utimesSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createApp, type AppDeps } from '../../server/app'
+import { runCommand, type CommandContext } from '../../server/commands'
 import { openDb } from '../../server/db/database'
 import { Indexer } from '../../server/indexer'
 import { RoomRegistry } from '../../server/rooms'
@@ -60,6 +61,24 @@ export function tempLibrary() {
   }
 }
 
+/** Start a `karaokej` command. What it has printed so far is in `out`. */
+export function startCommand(
+  context: Pick<CommandContext, 'dbPath'> & Partial<CommandContext>,
+  ...args: string[]
+) {
+  const out: string[] = []
+  const err: string[] = []
+  const exit = runCommand(args, {
+    missingPeriod: WEEK,
+    now: Temporal.Now.instant(),
+    timeZone: 'UTC',
+    out: (text) => out.push(text),
+    err: (text) => err.push(text),
+    ...context,
+  })
+  return { out, done: exit.then((code) => ({ code, stdout: out.join('\n'), stderr: err.join('\n') })) }
+}
+
 /** An in-memory database with the songs s1 ("One") and s2 ("Two"). */
 export function dbWithSongs() {
   const db = openDb(':memory:')
@@ -80,7 +99,6 @@ export async function createTestApp(root: string, overrides: Partial<AppDeps> = 
   const app = createApp({
     db,
     songs,
-    indexer,
     rooms,
     libraryRoot: root,
     publicUrl: null,
