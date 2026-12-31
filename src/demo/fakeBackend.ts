@@ -159,6 +159,10 @@ export function createFakeBackend(options: FakeBackendOptions = {}) {
   function connect(role: ClientRole): Session {
     void role
     const view = shallowRef<SessionState | null>(state.value)
+    const connections = ref(connected.value ? 1 : 0)
+    watch(connected, () => {
+      if (connected.value) connections.value++
+    })
     // Clients follow the shared state only while "connected"; offline they keep the last one seen.
     watch([state, connected], () => {
       if (connected.value) view.value = state.value
@@ -166,6 +170,7 @@ export function createFakeBackend(options: FakeBackendOptions = {}) {
     return {
       state: view,
       connected: readonly(connected),
+      connections: readonly(connections),
       error: ref<string | null>(null),
       refused: readonly(ref(null)),
       send(command) {

@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { devices, expect, test, type Browser, type Page } from '@playwright/test'
+import { devices, expect, test, type Browser, type Page, type Route } from '@playwright/test'
 import { songId } from '../server/indexer'
 import { makeDemoKfn } from '../src/demo/demoSong'
 import { LIBRARY_WAIT_MESSAGE } from '../src/format'
@@ -320,6 +320,102 @@ test('a song that browsers cannot play says why, and the next one starts', async
   await expect(phone.getByRole('region', { name: 'Now playing' })).toContainText('Duet Demo')
   await expect(phone.getByText('Could not play “Old Format Demo”')).toContainText(why)
 
+  expect(errors).toEqual([])
+})
+
+/** How many songs a phone loads at a time, and how many e2e/server.ts has. */
+const [PAGE, ALL] = [50, 65]
+const SEARCHES = '**/api/songs?*'
+const NOT_LOADED = 'Could not load more songs.'
+
+/** A phone that shows the first page of the songs. `searches` collects what it asks for after that. */
+async function startBrowsing(browser: Browser, prepare?: (phone: Page) => Promise<void>) {
+  const context = await browser.newContext(devices['Pixel 7'])
+  const phone = await context.newPage()
+  const errors: Error[] = []
+  phone.on('pageerror', (e) => errors.push(e))
+  await prepare?.(phone)
+  await phone.goto('/remote')
+  const songs = phone.locator('.song')
+  await expect(songs).toHaveCount(PAGE)
+  const searches: string[] = []
+  phone.on('request', (r) => {
+    const url = new URL(r.url())
+    if (url.pathname === '/api/songs') searches.push(url.search)
+  })
+  const toEnd = () => phone.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  return { context, phone, songs, searches, errors, toEnd }
+}
+
+test('a song list that cannot load more asks once, and again when told to', async ({ browser }) => {
+  const { phone, songs, searches, errors, toEnd } = await startBrowsing(browser)
+  await phone.route(SEARCHES, (route) => route.abort())
+  await toEnd()
+  await expect(phone.getByText(NOT_LOADED)).toBeVisible()
+  await phone.waitForTimeout(1000)
+  expect(searches).toHaveLength(1)
+  await expect(phone.getByText('Search failed')).toHaveCount(0)
+
+  await phone.unroute(SEARCHES)
+  await phone.getByRole('button', { name: 'Try again' }).click()
+  await expect(songs).toHaveCount(ALL)
+  await expect(phone.getByText(NOT_LOADED)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('a song list goes on by itself after the phone was offline', async ({ browser }) => {
+  const { context, phone, songs, errors, toEnd } = await startBrowsing(browser)
+  await context.setOffline(true)
+  await toEnd()
+  await expect(phone.getByText(NOT_LOADED)).toBeVisible()
+
+  await context.setOffline(false)
+  await expect(songs).toHaveCount(ALL)
+  expect(errors).toEqual([])
+})
+
+test('a song list tries again if the phone reconnected while it was still loading', async ({ browser }) => {
+  const { phone, songs, errors, toEnd } = await startBrowsing(browser)
+  let held: Route | undefined
+  await phone.route(SEARCHES, (route) => void (held = route), { times: 1 })
+  await toEnd()
+  await expect.poll(() => held).toBeDefined()
+
+  const reconnected = phone.waitForEvent('websocket').then((socket) => socket.waitForEvent('framereceived'))
+  await phone.evaluate(() => window.dispatchEvent(new Event('online')))
+  await reconnected
+  await held!.abort()
+  await expect(songs).toHaveCount(ALL)
+  expect(errors).toEqual([])
+})
+
+test('a new search that fails shows no songs of the old one', async ({ browser }) => {
+  const { phone, songs, errors } = await startBrowsing(browser)
+  await phone.route(SEARCHES, (route) => route.abort())
+  await phone.getByRole('searchbox').fill('Filler')
+  await expect(phone.getByText(NOT_LOADED)).toBeVisible()
+  await expect(songs).toHaveCount(0)
+  await expect(phone.getByText('No songs found.')).toHaveCount(0)
+  await expect(phone.getByText('0 songs', { exact: true })).toHaveCount(0)
+
+  await phone.unroute(SEARCHES)
+  await phone.getByRole('button', { name: 'Try again' }).click()
+  await expect(songs).toHaveCount(PAGE)
+  await expect(songs.filter({ hasText: 'Filler' })).toHaveCount(PAGE)
+  expect(errors).toEqual([])
+})
+
+test('a list does not load more of a search that has not started yet', async ({ browser }) => {
+  const { phone, searches, errors, toEnd } = await startBrowsing(browser, (page) => page.clock.install())
+  // With the timers stopped, the new search waits for as long as the test likes.
+  await phone.clock.pauseAt((await phone.evaluate(() => Date.now())) + 500)
+  await phone.getByRole('searchbox').fill('Filler')
+  await toEnd()
+  await phone.waitForTimeout(500)
+  expect(searches).toEqual([])
+
+  await phone.clock.runFor(250)
+  await expect.poll(() => searches[0]).toBe('?q=Filler')
   expect(errors).toEqual([])
 })
 

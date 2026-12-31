@@ -49,6 +49,9 @@ const state = reactive<SessionState>({
     <Variant title="Song list">
       <div class="phone"><SongList :songs="songs" has-more /></div>
     </Variant>
+    <Variant title="Song list that could not load more">
+      <div class="phone"><SongList :songs="songs.slice(0, 3)" has-more failed /></div>
+    </Variant>
     <Variant title="Queue">
       <div class="phone"><QueueList :queue="queue" /></div>
     </Variant>

@@ -45,6 +45,8 @@ function toLocalClock(state: SessionState, serverTime: number): SessionState {
 export function useSession(role: ClientRole, room: RoomCode) {
   const state = shallowRef<SessionState | null>(null)
   const connected = ref(false)
+  /** How many connections have opened. A new one can replace a socket without `connected` ever being false. */
+  const connections = ref(0)
   const error = ref<string | null>(null)
   /** Why the server doesn't let us into the room, if it doesn't; there is no point in reconnecting then. */
   const refused = ref<RoomRefusal | null>(null)
@@ -113,6 +115,7 @@ export function useSession(role: ClientRole, room: RoomCode) {
     ws.onopen = () => {
       clearTimeout(connectTimer)
       connected.value = true
+      connections.value++
       backoff = INITIAL_BACKOFF_MS
       rawSend({ type: 'hello', role })
       flushPending()
@@ -184,6 +187,7 @@ export function useSession(role: ClientRole, room: RoomCode) {
   return {
     state,
     connected: readonly(connected),
+    connections: readonly(connections),
     error,
     refused: readonly(refused),
     send,

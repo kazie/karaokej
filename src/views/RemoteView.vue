@@ -10,7 +10,6 @@ import SettingsPanel from '../components/SettingsPanel.vue'
 import SongList from '../components/SongList.vue'
 import { rememberSettingsChanges } from '../rememberedSettings'
 import { useServices } from '../services'
-import { errorMessage, isAbortError } from '../shared/errors'
 import type { CategoryCount, ClientCommand, SessionSettings, Song } from '../shared/protocol'
 import { formatRoomCode, MAIN_ROOM, roomPath, type RoomCode } from '../shared/rooms'
 
@@ -21,7 +20,7 @@ const props = defineProps<{
 }>()
 
 const { connect, searchSongs, getCategories } = useServices()
-const { state, connected, error, refused, send, reconnectNow } = connect('remote', props.room)
+const { state, connected, connections, error, refused, send, reconnectNow } = connect('remote', props.room)
 
 const tab = ref<'search' | 'queue'>('search')
 const query = ref('')
@@ -41,6 +40,8 @@ const subcategoryOptions = computed(() =>
 const songs = shallowRef<Song[]>([])
 const total = ref(0)
 const loading = ref(false)
+/** The last request for songs failed. The list asks for no more until another one is made. */
+const failed = ref(false)
 const selected = shallowRef<Song | null>(null)
 const toast = ref<string | null>(null)
 const showSettings = ref(false)
@@ -51,13 +52,16 @@ const afterBreak = computed(() => (state.value?.status === 'break' ? state.value
 const queueCount = computed(() => state.value?.queue.length ?? 0)
 
 let controller: AbortController | undefined
+/** Set while a typed search waits to start; the songs on screen are still those of the old one. */
 let debounce: ReturnType<typeof setTimeout> | undefined
 
 async function load(reset: boolean): Promise<void> {
-  if (!reset && (loading.value || !hasMore.value)) return
+  if (!reset && (loading.value || debounce !== undefined || !hasMore.value)) return
   controller?.abort()
   const current = (controller = new AbortController())
   loading.value = true
+  failed.value = false
+  const connection = connections.value
   try {
     const page = await searchSongs(
       props.room,
@@ -71,17 +75,39 @@ async function load(reset: boolean): Promise<void> {
     )
     songs.value = reset ? page.songs : [...songs.value, ...page.songs]
     total.value = page.total
-  } catch (e) {
-    if (!isAbortError(e)) showToast(`Search failed: ${errorMessage(e)}`)
+  } catch {
+    // Aborted for a newer search: how this one ended says nothing.
+    if (controller !== current) return
+    failed.value = true
+    // The songs of an older search must not stay, or the next page of this one would follow them.
+    if (reset) {
+      songs.value = []
+      total.value = 0
+    }
   } finally {
     // A newer search may have replaced this one; it owns the loading flag now.
     if (controller === current) loading.value = false
   }
+  // The connection opened again while this request was on its way, so no later opening will retry it.
+  if (failed.value && connections.value !== connection) retry()
 }
+
+/** Makes the request that failed again: a new search left no songs, a next page did. */
+function retry(): void {
+  void load(!songs.value.length)
+}
+
+// A connection that opens again is a good time to try again.
+watch(connections, () => {
+  if (failed.value) retry()
+})
 
 watch(query, () => {
   clearTimeout(debounce)
-  debounce = setTimeout(() => load(true), 250)
+  debounce = setTimeout(() => {
+    debounce = undefined
+    void load(true)
+  }, 250)
 })
 // Both change together when picking a category, and load once.
 watch([category, subcategory], () => load(true))
@@ -240,13 +266,16 @@ function addSelected(singer: string, ball: boolean): void {
           next-label="Next folders"
           :options="subcategoryOptions"
         />
-        <p class="total">{{ total }} songs</p>
+        <!-- "0 songs" means that nothing matched, not that a search failed or is still on its way. -->
+        <p v-if="songs.length || (!failed && !loading)" class="total">{{ total }} songs</p>
         <SongList
           :songs="songs"
           :loading="loading"
           :has-more="hasMore"
+          :failed="failed"
           @select="selected = $event"
-          @load-more="load(false)"
+          @load-more="failed || load(false)"
+          @retry="retry"
         />
       </section>
 
