@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { buildKfn } from '../src/kfn/buildKfn'
 import {
+  CUT_IN_LIST,
   findEntry,
+  incompleteReason,
   KfnEntryType,
   KfnParseError,
   KfnTruncatedError,
@@ -78,10 +80,20 @@ describe('parseKfn', () => {
     expect(() => parseKfn(new Uint8Array())).toThrow(/KFNB/)
   })
 
-  it('reports truncated files', () => {
+  it('reads a complete file, and says how much is missing from one that is a byte short', () => {
     const bytes = sample()
-    expect(() => parseKfn(bytes.subarray(0, 30))).toThrow(/Unexpected end of file/)
-    expect(() => parseKfn(bytes.subarray(0, bytes.length - 5))).toThrow(/past end of file/)
+    expect(incompleteReason(parseKfnDirectory(bytes), bytes.length)).toBeNull()
+    const short = bytes.subarray(0, bytes.length - 1)
+    const reason = `The file is incomplete: ${short.length} B of ${bytes.length} B`
+    expect(incompleteReason(parseKfnDirectory(short), short.length)).toBe(reason)
+    expect(() => parseKfn(short)).toThrow(reason)
+  })
+
+  // In its header, and in its list of contents.
+  it.each([30, 130])('says that a file of %d bytes ends before its list of contents does', (length) => {
+    const bytes = sample()
+    expect(() => parseKfn(bytes.subarray(0, length))).toThrow(KfnParseError)
+    expect(() => parseKfn(bytes.subarray(0, length))).toThrow(CUT_IN_LIST)
   })
 
   it('reports an encrypted entry without a key', () => {

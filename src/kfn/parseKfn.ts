@@ -1,4 +1,5 @@
 import { ecb } from '@noble/ciphers/aes.js'
+import { fileSize } from '../shared/fileSize'
 import { decodeText } from './text'
 
 /** Entry types in the KFN directory. */
@@ -185,6 +186,15 @@ export function parseKfnDirectory(bytes: Uint8Array): KfnDirectory {
   return { header, meta: metaOf(header), key: headerKey(header), entries, dataStart: r.pos }
 }
 
+/** What is wrong with a file that ends before its list of contents does. */
+export const CUT_IN_LIST = 'The file is incomplete: it ends before its list of contents does'
+
+/** Why a file of `size` bytes is too short to hold what its list of contents says, or null if it isn't. */
+export function incompleteReason(dir: KfnDirectory, size: number): string | null {
+  const end = dir.entries.reduce((max, e) => Math.max(max, dir.dataStart + e.offset + e.storedLength), 0)
+  return end > size ? `The file is incomplete: ${fileSize(size)} of ${fileSize(end)}` : null
+}
+
 /** The contents of an entry, or only their start, from as many of its stored bytes. */
 export function entryData(entry: KfnDirEntry, stored: Uint8Array, key: Uint8Array | null): Uint8Array {
   let data = stored
@@ -201,14 +211,19 @@ export function entryData(entry: KfnDirEntry, stored: Uint8Array, key: Uint8Arra
 /** Parse a KaraFun `.kfn` file. */
 export function parseKfn(input: ArrayBuffer | Uint8Array): KfnFile {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
-  const dir = parseKfnDirectory(bytes)
+  let dir: KfnDirectory
+  try {
+    dir = parseKfnDirectory(bytes)
+  } catch (e) {
+    // This is the whole file, so there is nothing more to read.
+    if (e instanceof KfnTruncatedError) throw new KfnParseError(CUT_IN_LIST)
+    throw e
+  }
+  const incomplete = incompleteReason(dir, bytes.byteLength)
+  if (incomplete) throw new KfnParseError(incomplete)
   const entries = dir.entries.map((e): KfnEntry => {
     const start = dir.dataStart + e.offset
-    const end = start + e.storedLength
-    if (end > bytes.byteLength) {
-      throw new KfnParseError(`Entry ${e.name} extends past end of file`)
-    }
-    const data = entryData(e, bytes.subarray(start, end), dir.key)
+    const data = entryData(e, bytes.subarray(start, start + e.storedLength), dir.key)
     if (data.byteLength < e.length) {
       throw new KfnParseError(`Entry ${e.name} is shorter than its declared length`)
     }

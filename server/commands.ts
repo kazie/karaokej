@@ -3,6 +3,7 @@
 import { posix } from 'node:path'
 import { parseArgs, type ParseArgsOptionDescriptor } from 'node:util'
 import { errorMessage } from '../src/shared/errors'
+import { fileSize } from '../src/shared/fileSize'
 import { CHANGE_KINDS, type ChangeKind } from './auditLog'
 import { socketPathFrom } from './config'
 import { requestScan } from './control'
@@ -116,17 +117,6 @@ function limitFrom(text = '50'): number {
 const number = (n: number) => n.toLocaleString('en-US')
 const plural = (n: number, one: string, many = `${one}s`) => `${number(n)} ${n === 1 ? one : many}`
 
-function size(bytes: number): string {
-  const units = ['B', 'kB', 'MB', 'GB', 'TB']
-  let value = bytes
-  let unit = 0
-  while (value >= 999.95 && unit < units.length - 1) {
-    value /= 1000
-    unit++
-  }
-  return `${unit ? value.toFixed(1) : value} ${units[unit]}`
-}
-
 const date = (at: Temporal.Instant, timeZone: string) =>
   at.toZonedDateTimeISO(timeZone).toPlainDate().toString()
 
@@ -228,7 +218,7 @@ function statsLines(stats: StatsReport, timeZone: string): string[] {
   const nameWidth = Math.max(0, ...folders.map(([name]) => name.length))
   const countWidth = Math.max(0, ...folders.map(([, songs]) => songs.length))
   return [
-    `Songs: ${number(stats.songs)} (${size(stats.bytes)})`,
+    `Songs: ${number(stats.songs)} (${fileSize(stats.bytes)})`,
     ...folders.map(([name, songs]) => `  ${name.padEnd(nameWidth)}  ${songs.padStart(countWidth)}`),
     `Rooms: ${number(stats.rooms)}`,
     `Last scan: ${stats.lastScan ? scanParts(stats.lastScan, timeZone).join(', ') : 'none'}`,

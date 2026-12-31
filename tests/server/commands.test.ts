@@ -501,6 +501,26 @@ describe('problems', () => {
     })
   })
 
+  it('names a partly copied file after a scan, and not once the copy is complete', async () => {
+    const lib = tempLibrary()
+    try {
+      const songs = new SongRepository(db)
+      const scan = () => new Indexer({ db, songs, root: lib.root, missingPeriod: WEEK }).scan()
+      const bytes = kfnBytes('Half')
+      lib.write('half.kfn', bytes.subarray(0, -1))
+      await scan()
+      expect(await lines('problems')).toEqual([
+        'Damaged files (1):',
+        `  half.kfn  The file is incomplete: ${bytes.length - 1} B of ${bytes.length} B`,
+      ])
+      lib.write('half.kfn', bytes)
+      await scan()
+      expect(await lines('problems')).toEqual(['No problems.'])
+    } finally {
+      lib.cleanup()
+    }
+  })
+
   it('says that the last scan failed, and keeps what the last good one could not reach', async () => {
     scanRow('timer', '2026-12-29T08:00:00Z', {
       finished_at: ms('2026-12-29T08:00:01Z'),

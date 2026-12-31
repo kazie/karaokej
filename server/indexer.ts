@@ -4,13 +4,16 @@ import { open, opendir, realpath, stat, type FileHandle } from 'node:fs/promises
 import { basename, join, relative, sep } from 'node:path'
 import type { ScanStatus } from '../src/shared/protocol'
 import {
+  CUT_IN_LIST,
   entryData,
   findEntry,
+  incompleteReason,
   KfnEntryType,
   KfnParseError,
   KfnTruncatedError,
   parseKfnDirectory,
   parseKfnHeader,
+  type KfnDirectory,
   type KfnMeta,
 } from '../src/kfn/parseKfn'
 import { sourceFile } from '../src/kfn/parseSongIni'
@@ -153,8 +156,7 @@ async function readAt(fh: FileHandle, position: number, length: number): Promise
  * Song.ini says which entry the player takes, but reading that as well would slow
  * down the scan; so if there are several, none of them may be playable.
  */
-async function readUnplayable(fh: FileHandle, start: Uint8Array): Promise<string | null> {
-  const kfn = parseKfnDirectory(start)
+async function readUnplayable(fh: FileHandle, kfn: KfnDirectory): Promise<string | null> {
   const source = findEntry(kfn, sourceFile(kfn.meta.source) ?? '')
   let format: string | null = null
   for (const music of kfn.entries.filter((e) => e === source || e.type === KfnEntryType.Music)) {
@@ -171,22 +173,30 @@ async function readSong(file: FoundFile) {
   try {
     let fingerprint = ''
     let meta: KfnMeta | null = null
+    /** Why the file is too short, if it is: the song has this error even where it has its title. */
+    let incomplete: string | null = null
     let error = 'KFN header is too large'
     for (const size of HEADER_READ_SIZES) {
       const start = await readAt(fh, 0, size)
       fingerprint ||= createHash('sha1').update(`${file.size}:`).update(start).digest('hex')
       try {
         meta = parseKfnHeader(start).meta
-        return { fingerprint, meta, unplayable: await readUnplayable(fh, start), error: null }
+        const kfn = parseKfnDirectory(start)
+        incomplete = incompleteReason(kfn, file.size)
+        return { fingerprint, meta, unplayable: await readUnplayable(fh, kfn), error: incomplete }
       } catch (e) {
         if (!(e instanceof KfnParseError)) throw e
-        if (e instanceof KfnTruncatedError && start.length === size) continue
+        if (e instanceof KfnTruncatedError) {
+          // A longer read may do, unless this one reached the end of the file.
+          if (start.length === size && size < file.size) continue
+          incomplete = CUT_IN_LIST
+        }
         error = e.message
         break
       }
     }
-    // If only the rest is damaged, the song still has its title.
-    return { fingerprint, meta, unplayable: null, error: meta ? null : error }
+    // Otherwise, if only the rest is damaged, the song still has its title and no error.
+    return { fingerprint, meta, unplayable: null, error: incomplete ?? (meta ? null : error) }
   } finally {
     await fh.close()
   }
