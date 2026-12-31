@@ -94,6 +94,24 @@ describe('REST API', () => {
     expect((await get(`/api/songs/${id}/file`)).status).toBe(410)
   })
 
+  it('lists a song whose file is gone as missing', async () => {
+    const own = tempLibrary()
+    try {
+      own.write('gone.kfn', kfnBytes('Gone'))
+      own.write('here.kfn', kfnBytes('Here'))
+      const { app: other, indexer } = await createTestApp(own.root)
+      own.remove('gone.kfn')
+      await indexer.scan()
+      const page = (await (await other.request('/api/songs')).json()) as SongPage
+      expect(page.songs.map((s) => [s.title, s.missing])).toEqual([
+        ['Gone', true],
+        ['Here', undefined],
+      ])
+    } finally {
+      own.cleanup()
+    }
+  })
+
   it('reports the library as unavailable when its folder empties while songs are indexed', async () => {
     const empty = tempLibrary()
     try {

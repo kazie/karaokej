@@ -18,6 +18,7 @@ const song = (id: string, title: string, artist: string, album = ''): Song => ({
 const songs = Array.from({ length: 12 }, (_, i) => ({
   ...song(`s${i}`, `Song number ${i + 1}`, `Artist ${i % 4}`, 'Album'),
   unplayable: i === 2 ? 'WMA' : undefined,
+  missing: i === 4,
 }))
 const queue: QueueItem[] = songs.slice(0, 4).map((s, i) => ({
   id: `q${i}`,

@@ -70,4 +70,9 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE songs ADD COLUMN unplayable TEXT;
   UPDATE songs SET mtime_ms = -1;
   `,
+  /* 6: songs whose file is gone stay for a while; the next scan reads all files again, for their fingerprints */ `
+  -- When a scan first found that the file is gone; NULL while it is there
+  ALTER TABLE songs ADD COLUMN missing_since INTEGER;
+  ALTER TABLE songs ADD COLUMN fingerprint TEXT;
+  `,
 ]

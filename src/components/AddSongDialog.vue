@@ -45,8 +45,14 @@ function add(): void {
     <template v-if="song">
       <h2>{{ song.title }}</h2>
       <p class="meta">{{ songDetails(song) }}</p>
-      <template v-if="song.unplayable">
-        <p><strong>This song can’t be played here.</strong> {{ unplayableReason(song.unplayable) }}</p>
+      <template v-if="song.missing || song.unplayable">
+        <p v-if="song.missing">
+          <strong>This song can’t be played right now.</strong> Its file is missing from the library. If it
+          doesn’t come back, please ask whoever looks after the song files.
+        </p>
+        <p v-else-if="song.unplayable">
+          <strong>This song can’t be played here.</strong> {{ unplayableReason(song.unplayable) }}
+        </p>
         <div class="actions">
           <button type="button" class="btn-secondary" @click="dialog?.close()">Close</button>
         </div>

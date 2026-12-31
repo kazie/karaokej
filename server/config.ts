@@ -9,6 +9,8 @@ export interface Config {
   publicUrl: string | null
   /** How often to re-index the library; null for only at startup and on request. */
   rescanInterval: Temporal.Duration | null
+  /** How long a song whose file is gone stays, marked as missing, before a scan removes it. */
+  missingPeriod: Temporal.Duration
   staticDir: string
   adminToken: string | undefined
   password: string | undefined
@@ -18,6 +20,20 @@ export interface Config {
 function minutes(text: string | undefined): Temporal.Duration | null {
   const seconds = Math.round(Number(text) * 60)
   return seconds > 0 && Number.isFinite(seconds) ? Temporal.Duration.from({ seconds }) : null
+}
+
+/** 7 days when unset or empty. Accepts fractions, so it counts in milliseconds. */
+function missingDays(text: string | undefined): Temporal.Duration {
+  const days = text?.trim() ? Number(text) : 7
+  // Guessing what was meant could remove songs.
+  if (!Number.isFinite(days) || days < 0) {
+    throw new Error(
+      `KARAOKEJ_MISSING_DAYS must be a number of days, 0 or more (e.g. 7 or 0.5), not "${text}"`,
+    )
+  }
+  // Longer than this is more than a `Temporal.Duration` can hold, and as good as forever.
+  const milliseconds = Math.min(Math.round(days * 86_400_000), Number.MAX_SAFE_INTEGER)
+  return Temporal.Duration.from({ milliseconds })
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -32,6 +48,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: env.HOST || undefined,
     publicUrl: env.KARAOKEJ_PUBLIC_URL?.replace(/\/+$/, '') || null,
     rescanInterval: minutes(env.KARAOKEJ_RESCAN_MINUTES),
+    missingPeriod: missingDays(env.KARAOKEJ_MISSING_DAYS),
     staticDir: resolve(env.KARAOKEJ_STATIC_DIR ?? join(here, '..', 'dist')),
     adminToken: env.KARAOKEJ_ADMIN_TOKEN || undefined,
     password: env.KARAOKEJ_PASSWORD || undefined,

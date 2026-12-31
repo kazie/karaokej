@@ -5,14 +5,15 @@ import type { ServerMessage } from '../../src/shared/protocol'
 import { dbWithSongs } from './helpers'
 
 function setup(now: () => number = () => 42) {
+  const db = dbWithSongs()
   let n = 0
-  const hub = new SessionHub(new SongRepository(dbWithSongs()), { newId: () => `item${++n}`, now })
+  const hub = new SessionHub(new SongRepository(db), { newId: () => `item${++n}`, now })
   const client = () => {
     const inbox: ServerMessage[] = []
     const c = hub.connect((json) => inbox.push(JSON.parse(json) as ServerMessage))
     return { c, inbox, last: () => inbox.at(-1)! }
   }
-  return { hub, client }
+  return { db, hub, client }
 }
 
 let ctx: ReturnType<typeof setup>
@@ -84,6 +85,15 @@ describe('SessionHub', () => {
     ctx.hub.handle(a.c, '{')
     expect(a.last()).toEqual({ type: 'error', message: 'Invalid JSON' })
     expect(b.inbox).toHaveLength(1)
+  })
+
+  it('does not queue a song whose file is missing', () => {
+    const { db, hub, client } = setup()
+    db.exec("UPDATE songs SET missing_since = 1 WHERE id = 's2'")
+    const a = client()
+    hub.handle(a.c, JSON.stringify({ type: 'enqueue', songId: 's2' }))
+    expect(a.last()).toEqual({ type: 'error', message: 'The file of that song is missing' })
+    expect(hub.state).toMatchObject({ current: null, queue: [] })
   })
 
   it('counts screens and only lets screens report playback', () => {

@@ -17,4 +17,25 @@ describe('loadConfig', () => {
       expect(rescanSeconds(text)).toBeUndefined()
     }
   })
+
+  const missingHours = (days?: string) =>
+    loadConfig({ KARAOKEJ_LIBRARY: '/songs', KARAOKEJ_MISSING_DAYS: days }).missingPeriod.total('hours')
+
+  it('keeps a missing song for 7 days unless told otherwise', () => {
+    for (const text of [undefined, '', '  ']) expect(missingHours(text)).toBe(7 * 24)
+  })
+
+  it('reads how long to keep a missing song, in days', () => {
+    expect(missingHours('0')).toBe(0)
+    expect(missingHours('0.5')).toBe(12)
+    expect(missingHours('30')).toBe(30 * 24)
+    // Far longer than anyone needs still means a very long time.
+    expect(missingHours('1e20')).toBeGreaterThan(1000 * 365 * 24)
+  })
+
+  it('refuses to guess how long to keep a missing song', () => {
+    for (const text of ['-1', 'soon', 'Infinity']) {
+      expect(() => missingHours(text)).toThrow(/KARAOKEJ_MISSING_DAYS must be a number of days, 0 or more/)
+    }
+  })
 })

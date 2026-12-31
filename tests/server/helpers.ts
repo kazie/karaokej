@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createApp, type AppDeps } from '../../server/app'
@@ -9,6 +9,9 @@ import { RoomStore } from '../../server/roomStore'
 import { SongRepository } from '../../server/songs'
 import { buildKfn, songIniText } from '../../src/kfn/buildKfn'
 import { KfnEntryType } from '../../src/kfn/parseKfn'
+
+/** The default time that a missing song stays. */
+export const WEEK = Temporal.Duration.from({ hours: 7 * 24 })
 
 /** The start of an MP3 and of an AVI file. */
 export const MP3 = Uint8Array.of(0x49, 0x44, 0x33)
@@ -36,6 +39,11 @@ export function tempLibrary() {
       writeFileSync(abs, data)
       return abs
     },
+    /** Keeps the file's contents and modification time. */
+    move(from: string, to: string) {
+      mkdirSync(dirname(join(root, to)), { recursive: true })
+      renameSync(join(root, from), join(root, to))
+    },
     remove(path: string) {
       rmSync(join(root, path))
     },
@@ -59,7 +67,7 @@ export function dbWithSongs() {
 export async function createTestApp(root: string, overrides: Partial<AppDeps> = {}) {
   const db = openDb(':memory:')
   const songs = new SongRepository(db)
-  const indexer = new Indexer({ db, songs, root })
+  const indexer = new Indexer({ db, songs, root, missingPeriod: WEEK })
   await indexer.scan()
   const rooms = new RoomRegistry({ songs, store: new RoomStore(db) })
   const app = createApp({
