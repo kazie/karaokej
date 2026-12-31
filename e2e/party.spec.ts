@@ -1,5 +1,8 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { devices, expect, test, type Browser, type Page } from '@playwright/test'
 import { songId } from '../server/indexer'
+import { makeDemoKfn } from '../src/demo/demoSong'
 import type { SongPage } from '../src/shared/protocol'
 
 async function queueSongs(phone: Page, ...songs: string[]) {
@@ -270,6 +273,19 @@ test('a song that moves while it loads is downloaded from its new place', async 
   await expect(phone.getByRole('tab', { name: 'Queue' })).toContainText('2')
   await screen.waitForTimeout(500)
   expect(downloads).toBe(before)
+
+  expect(errors).toEqual([])
+})
+
+test('a damaged song plays on the same screen once its file is replaced', async ({ browser }) => {
+  const file = join(process.env.E2E_LIBRARY!, 'repair.kfn')
+  writeFileSync(file, 'damaged')
+  const { screen, phone, errors } = await startParty(browser, 'Repair Demo')
+  await expect(screen.getByRole('status')).toContainText('Could not play “Repair Demo”')
+
+  writeFileSync(file, makeDemoKfn())
+  await queueSongs(phone, 'Repair Demo')
+  await expect(screen.locator('.line', { hasText: 'This is the demo song' })).toBeAttached()
 
   expect(errors).toEqual([])
 })

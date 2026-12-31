@@ -55,8 +55,7 @@ export async function withMode<T>(path: string, mode: number, run: () => Promise
   }
 }
 
-export function tempLibrary() {
-  const root = mkdtempSync(join(tmpdir(), 'karaokej-lib-'))
+export function tempLibrary(root = mkdtempSync(join(tmpdir(), 'karaokej-lib-'))) {
   return {
     root,
     write(path: string, data: Uint8Array | string) {
