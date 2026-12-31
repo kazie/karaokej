@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import QrCode from './QrCode.vue'
 import { useCountdown } from '../composables/useNow'
-import { queuedDetails } from '../format'
+import { LIBRARY_WAIT_MESSAGE, queuedDetails } from '../format'
 import type { QueueItem, ScanStatus } from '../shared/protocol'
 import { formatRoomCode, MAIN_ROOM, type RoomCode } from '../shared/rooms'
 
@@ -14,6 +14,8 @@ const props = defineProps<{
   queue: QueueItem[]
   scan?: ScanStatus | null
   loading?: string | null
+  /** The song whose turn it is waits for the song library. */
+  waiting?: boolean
   /** During a break: when the first song in the queue starts, or null while on hold. */
   breakEndsAt?: number | null
 }>()
@@ -31,7 +33,8 @@ const countdown = useCountdown(() => props.breakEndsAt)
     </div>
     <div class="text">
       <h1>Karaoke<span>j</span></h1>
-      <p v-if="loading" class="lead">
+      <p v-if="waiting" class="lead">{{ LIBRARY_WAIT_MESSAGE }}</p>
+      <p v-else-if="loading" class="lead">
         Loading <strong>{{ loading }}</strong>…
       </p>
       <div v-else-if="afterBreak" class="break">

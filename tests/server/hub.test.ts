@@ -65,6 +65,22 @@ describe('parseCommand', () => {
 })
 
 describe('SessionHub', () => {
+  it('lets only screens say that they wait for the library, and does not save that', () => {
+    const onSave = vi.fn()
+    const { hub, client } = setup({ onSave })
+    const screen = client()
+    const remote = client()
+    hub.handle(screen.c, '{"type":"hello","role":"screen"}')
+    hub.handle(remote.c, '{"type":"enqueue","songId":"s1"}')
+    onSave.mockClear()
+    const report = '{"type":"waiting","itemId":"item1"}'
+    hub.handle(remote.c, report)
+    expect(remote.last()).toMatchObject({ type: 'error', message: 'Only screens may send waiting' })
+    hub.handle(screen.c, report)
+    expect(remote.last()).toMatchObject({ type: 'state', state: { waiting: true } })
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it('sends the current state on connect and broadcasts changes', () => {
     const a = ctx.client()
     const b = ctx.client()

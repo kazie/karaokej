@@ -62,6 +62,7 @@ export function parseCommand(raw: string): ClientCommand {
     case 'remove':
     case 'playNow':
     case 'ended':
+    case 'waiting':
       return { type: msg.type, itemId: str(msg.itemId, 'itemId') }
     case 'move':
       return { type: 'move', itemId: str(msg.itemId, 'itemId'), toIndex: num(msg.toIndex, 'toIndex') }

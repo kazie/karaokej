@@ -43,6 +43,7 @@ export function initialState(settings: SessionSettings = DEFAULT_SETTINGS): Sess
     breakEndsAt: null,
     settings,
     screens: 0,
+    waiting: false,
     lastError: null,
     scan: initialScan,
   }
@@ -60,6 +61,7 @@ function start(state: SessionState, item: QueueItem | null, queue: QueueItem[]):
     playbackRate: 1,
     skippable: false,
     breakEndsAt: null,
+    waiting: false,
     // After a break, the song before this one is still the one that failed.
     lastError: state.status === 'break' ? state.lastError : null,
   }
@@ -181,7 +183,11 @@ export function reduce(state: SessionState, action: SessionAction, now: number):
     }
     case 'loaded':
       if (!isCurrent(state, action.itemId) || state.status !== 'loading') return state
-      return { ...state, status: 'playing', durationMs: action.durationMs }
+      return { ...state, status: 'playing', durationMs: action.durationMs, waiting: false }
+    case 'waiting':
+      // Not once it is loaded: another screen may still be trying.
+      if (!isCurrent(state, action.itemId) || state.status !== 'loading' || state.waiting) return state
+      return { ...state, waiting: true }
     case 'progress': {
       if (!isCurrent(state, action.itemId)) return state
       const { positionMs, skippable = false } = action
@@ -199,7 +205,8 @@ export function reduce(state: SessionState, action: SessionAction, now: number):
         lastError: `Could not play “${state.current!.song.title}”: ${action.message}`,
       }
     case 'screens':
-      return { ...state, screens: action.count }
+      // With no screen left, nothing is waiting. One that comes back says so again.
+      return { ...state, screens: action.count, waiting: state.waiting && action.count > 0 }
     case 'scan':
       return { ...state, scan: action.scan }
   }

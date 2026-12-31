@@ -247,3 +247,32 @@ describe('breaks between songs', () => {
     expect(reduce(last, { type: 'ended', itemId: 'c' })).toMatchObject({ status: 'idle', current: null })
   })
 })
+
+describe('waiting for the song library', () => {
+  const loading = () => run({ type: 'enqueue', item: item('a') }, { type: 'enqueue', item: item('b') })
+  const waiting = () => reduce(loading(), { type: 'waiting', itemId: 'a' })
+
+  it('keeps the queue as it is, and only concerns the current song', () => {
+    expect(waiting()).toEqual({ ...loading(), waiting: true })
+    const s = loading()
+    expect(reduce(s, { type: 'waiting', itemId: 'b' })).toBe(s)
+  })
+
+  it('is over when the song is loaded, and a late report changes nothing', () => {
+    const playing = reduce(waiting(), { type: 'loaded', itemId: 'a', durationMs: 1 })
+    expect(playing).toMatchObject({ status: 'playing', waiting: false })
+    // A second screen may still be trying.
+    expect(reduce(playing, { type: 'waiting', itemId: 'a' })).toBe(playing)
+  })
+
+  it('is over when no screen is left to wait', () => {
+    expect(reduce(waiting(), { type: 'screens', count: 1 })).toMatchObject({ waiting: true })
+    expect(reduce(waiting(), { type: 'screens', count: 0 })).toMatchObject({ waiting: false })
+  })
+
+  it('is over when the song is skipped or removed', () => {
+    for (const action of [{ type: 'skip' }, { type: 'remove', itemId: 'a' }] as const) {
+      expect(reduce(waiting(), action)).toMatchObject({ current: { id: 'b' }, waiting: false })
+    }
+  })
+})

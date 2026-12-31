@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useNow } from '../composables/useNow'
-import { clockTime, queuedDetails, speedLabel } from '../format'
+import { clockTime, LIBRARY_WAIT_MESSAGE, queuedDetails, speedLabel } from '../format'
 import { SEEK_STEP_MS, SPEED_STEPS, type SessionState } from '../shared/protocol'
 import { snapSpeed } from '../shared/session'
 
@@ -50,13 +50,17 @@ const progress = computed(() => (props.state.durationMs ? position.value / props
     <div class="row">
       <div class="info">
         <span class="title">{{ state.current.song.title }}</span>
+        <span v-if="state.waiting" class="waiting">{{ LIBRARY_WAIT_MESSAGE }}</span>
         <span class="meta">
-          <template v-if="state.status === 'loading'">Loading…</template>
-          <template v-else-if="state.durationMs"
-            >{{ clockTime(position) }} / {{ clockTime(state.durationMs) }}</template
-          >
-          <template v-else>{{ clockTime(position) }}</template>
-          · {{ queuedDetails(state.current.song, state.current.singer) }}
+          <template v-if="!state.waiting">
+            <template v-if="state.status === 'loading'">Loading…</template>
+            <template v-else-if="state.durationMs"
+              >{{ clockTime(position) }} / {{ clockTime(state.durationMs) }}</template
+            >
+            <template v-else>{{ clockTime(position) }}</template>
+            ·
+          </template>
+          {{ queuedDetails(state.current.song, state.current.singer) }}
         </span>
       </div>
       <div class="controls">
@@ -171,6 +175,11 @@ const progress = computed(() => (props.state.durationMs ? position.value / props
 
 .title {
   font-weight: 600;
+}
+
+.waiting {
+  font-size: 0.8em;
+  color: var(--warning);
 }
 
 .meta {

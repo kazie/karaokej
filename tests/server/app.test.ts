@@ -1,13 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { songId } from '../../server/indexer'
 import { parseKfn } from '../../src/kfn/parseKfn'
 import type { CategoryCount, NewRoom, ServerInfo, SessionState, SongPage } from '../../src/shared/protocol'
 import { isRoomCode, ROOM_HEADER } from '../../src/shared/rooms'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings'
-import { createTestApp, kfnBytes, tempLibrary } from './helpers'
+import { createTestApp, isRoot, kfnBytes, tempLibrary, withMode } from './helpers'
 
 const lib = tempLibrary()
 const staticDir = mkdtempSync(join(tmpdir(), 'karaokej-static-'))
@@ -91,6 +91,51 @@ describe('REST API', () => {
     const id = songId('Jul/Snow.kfn')
     lib.remove('Jul/Snow.kfn')
     expect((await get(`/api/songs/${id}/file`)).status).toBe(410)
+  })
+
+  describe('when the library cannot be read', () => {
+    let own: ReturnType<typeof tempLibrary>
+    let other: typeof app
+    beforeEach(async () => {
+      own = tempLibrary()
+      own.write('A/Song.kfn', kfnBytes('Song'))
+      own.write('B/Other.kfn', kfnBytes('Other'))
+      ;({ app: other } = await createTestApp(own.root))
+    })
+    afterEach(() => own.cleanup())
+
+    const status = async () => (await other.request(`/api/songs/${songId('A/Song.kfn')}/file`)).status
+
+    /** Ask for the song while `path` has these permissions. */
+    const statusWith = (path: string, mode: number) => withMode(join(own.root, path), mode, status)
+
+    it('says to wait when the folder has emptied, as when a share is unmounted', async () => {
+      rmSync(join(own.root, 'A'), { recursive: true })
+      rmSync(join(own.root, 'B'), { recursive: true })
+      expect(await status()).toBe(503)
+    })
+
+    it('says to wait when the library folder is not there at all', async () => {
+      rmSync(own.root, { recursive: true })
+      expect(await status()).toBe(503)
+    })
+
+    it.skipIf(isRoot)('says to wait when a file is gone and the folder cannot be listed', async () => {
+      own.remove('A/Song.kfn')
+      expect(await statusWith('.', 0o333)).toBe(503)
+      expect(await status()).toBe(410)
+    })
+
+    it.skipIf(isRoot)('says to wait when the file cannot be looked at', async () => {
+      expect(await statusWith('A', 0o000)).toBe(503)
+      expect(await statusWith('.', 0o000)).toBe(503)
+      expect(await status()).toBe(200)
+    })
+
+    it.skipIf(isRoot)('fails for one file that cannot be opened', async () => {
+      expect(await statusWith('A/Song.kfn', 0o000)).toBe(500)
+      expect(await status()).toBe(200)
+    })
   })
 
   it('lists a song whose file is gone as missing', async () => {

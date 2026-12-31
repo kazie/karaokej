@@ -42,6 +42,9 @@ const mainRoom = { room: MAIN_ROOM, homeUrl, url: homeUrl + roomPath(MAIN_ROOM, 
     <Variant title="With queue">
       <div class="frame"><IdleScreen v-bind="room" :queue="queue" /></div>
     </Variant>
+    <Variant title="Waiting for the library">
+      <div class="frame"><IdleScreen v-bind="room" :queue="queue" loading="First Song" waiting /></div>
+    </Variant>
     <Variant title="Indexing and loading">
       <div class="frame"><IdleScreen v-bind="room" :queue="queue" :scan="scan" loading="First Song" /></div>
     </Variant>
