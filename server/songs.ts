@@ -13,7 +13,12 @@ export interface SongRow {
   size: number
   mtime_ms: number
   indexed_at: number
+  /** What is wrong with the file itself. */
   error: string | null
+  /** Why the file can't be read just now; the rest of the row is from when it could. */
+  read_error: string | null
+  /** When a scan first found the file, as epoch milliseconds; null if that was before this was recorded. */
+  added_at: number | null
   /** Hash of the start of the file; with `size`, equal for copies of a file. Null until the file has been read. */
   fingerprint: string | null
   /** See `Song.unplayable`. */

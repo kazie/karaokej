@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs'
+import { chmodSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { MIGRATIONS } from '../../server/db/migrations'
 import { Indexer, songId } from '../../server/indexer'
 import { RoomStore } from '../../server/roomStore'
 import { SongRepository } from '../../server/songs'
-import { AVI, kfnBytes, tempLibrary, WEEK } from './helpers'
+import { AVI, kfnBytes, tempLibrary, WEEK, isRoot } from './helpers'
 
 /** A row as a scan wrote it before migration 6, with the size and time of the file at `file`. */
 function insertIndexed(db: DatabaseSync, path: string, file: string) {
@@ -92,6 +92,81 @@ describe('migrations', () => {
       lib.cleanup()
     }
   })
+
+  it('logs each song from before the log once, and the next scan adds nothing', async () => {
+    const lib = tempLibrary()
+    try {
+      const db = new DatabaseSync(':memory:')
+      migrate(db, MIGRATIONS.slice(0, 5))
+      // Their titles are what the files say, as a scan would have written them.
+      for (const path of ['b.kfn', 'a.kfn']) insertIndexed(db, path, lib.write(path, kfnBytes(path)))
+      const before = Date.now()
+      migrate(db)
+      const entries = () =>
+        db.prepare('SELECT kind, path, title, details FROM song_changes ORDER BY id').all()
+      const existing = [
+        { kind: 'existing', path: 'a.kfn', title: 'a.kfn', details: null },
+        { kind: 'existing', path: 'b.kfn', title: 'b.kfn', details: null },
+      ]
+      expect(entries()).toEqual(existing)
+      const { at } = db.prepare('SELECT min(at) AS at FROM song_changes').get() as { at: number }
+      // SQLite's clock may be a moment apart from this one.
+      expect(Math.abs(at - before)).toBeLessThan(1000)
+
+      const songs = new SongRepository(db)
+      const scan = () => new Indexer({ db, songs, root: lib.root, missingPeriod: WEEK }).scan()
+      expect(await scan()).toMatchObject({ added: 0, updated: 0, unchanged: 2 })
+      expect(entries()).toEqual(existing)
+      expect(songs.byId(songId('a.kfn'))).toMatchObject({ added_at: null })
+    } finally {
+      lib.cleanup()
+    }
+  })
+
+  it('adds nothing to the log for a file that was damaged before the upgrade', async () => {
+    const lib = tempLibrary()
+    try {
+      const db = new DatabaseSync(':memory:')
+      migrate(db, MIGRATIONS.slice(0, 5))
+      insertIndexed(db, 'bad.kfn', lib.write('bad.kfn', 'not a song'))
+      db.exec("UPDATE songs SET title = 'bad', error = 'Not a KFN file (missing KFNB signature)'")
+      migrate(db)
+      const songs = new SongRepository(db)
+      const scan = () => new Indexer({ db, songs, root: lib.root, missingPeriod: WEEK }).scan()
+      expect(await scan()).toMatchObject({ updated: 0, unchanged: 1 })
+      expect(db.prepare('SELECT kind FROM song_changes').all()).toEqual([{ kind: 'existing' }])
+    } finally {
+      lib.cleanup()
+    }
+  })
+
+  it.skipIf(isRoot)(
+    'adds nothing to the log for a file that could not be read before the upgrade, and still cannot',
+    async () => {
+      const lib = tempLibrary()
+      try {
+        const db = new DatabaseSync(':memory:')
+        migrate(db, MIGRATIONS.slice(0, 6))
+        // As a scan wrote a new file that it could not read: in `error`, and without a fingerprint.
+        const file = lib.write('locked.kfn', kfnBytes('Locked'))
+        insertIndexed(db, 'locked.kfn', file)
+        db.exec("UPDATE songs SET title = 'locked', error = 'EACCES: permission denied, open'")
+        chmodSync(file, 0o000)
+        migrate(db)
+        const songs = new SongRepository(db)
+        const scan = () => new Indexer({ db, songs, root: lib.root, missingPeriod: WEEK }).scan()
+        expect(await scan()).toMatchObject({ updated: 0, unchanged: 1 })
+        expect(db.prepare('SELECT kind FROM song_changes').all()).toEqual([{ kind: 'existing' }])
+        expect(songs.byId(songId('locked.kfn'))).toMatchObject({ title: 'locked', error: null })
+
+        chmodSync(file, 0o644)
+        expect(await scan()).toMatchObject({ updated: 1 })
+        expect(db.prepare('SELECT kind FROM song_changes ORDER BY id DESC').get()).toEqual({ kind: 'fixed' })
+      } finally {
+        lib.cleanup()
+      }
+    },
+  )
 
   it('applies only pending migrations', () => {
     const db = new DatabaseSync(':memory:')

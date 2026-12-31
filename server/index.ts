@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server'
 import { WebSocketServer } from 'ws'
 import { createApp } from './app'
+import type { ScanStarter } from './auditLog'
 import { loadConfig } from './config'
 import { openDb } from './db/database'
 import { Indexer } from './indexer'
@@ -49,8 +50,8 @@ const heartbeat = every(HEARTBEAT, () => {
   }
 })
 
-function rescan() {
-  indexer.scan().then(
+function rescan(startedBy: ScanStarter) {
+  indexer.scan(startedBy).then(
     (r) => {
       console.log(
         `Library indexed: ${r.found} files (${r.added} new, ${r.updated} changed, ${r.moved} moved, ` +
@@ -62,8 +63,8 @@ function rescan() {
     (e: unknown) => console.error('Library scan failed:', e),
   )
 }
-rescan()
-const rescanTimer = config.rescanInterval && every(config.rescanInterval, rescan)
+rescan('startup')
+const rescanTimer = config.rescanInterval && every(config.rescanInterval, () => rescan('timer'))
 
 const roomTimer = every(ROOM_CLEANUP_INTERVAL, () => rooms.removeIdle())
 

@@ -17,9 +17,10 @@ import { sourceFile } from '../src/kfn/parseSongIni'
 import { FORMAT_SCAN, unplayableFormat } from '../src/kfn/song'
 import { errorMessage } from '../src/shared/errors'
 import { folderOf } from '../src/shared/folders'
+import { AuditLog, COUNTED_AS, type ScanStarter } from './auditLog'
 import { transaction, type Database } from './db/database'
 import { initialScan } from '../src/shared/session'
-import { planScan, type KnownSong } from './scanPlan'
+import { planScan } from './scanPlan'
 import type { SongRepository, SongRow } from './songs'
 
 /** What is read first is also what the fingerprint is made of. */
@@ -190,14 +191,18 @@ async function readSong(file: FoundFile) {
   }
 }
 
-export async function indexFile(file: FoundFile, now = Date.now()): Promise<SongRow> {
+export async function indexFile(file: FoundFile, now = Date.now()): Promise<Omit<SongRow, 'added_at'>> {
   const { category, subcategory } = folderOf(file.path)
-  const { fingerprint, meta, unplayable, error } = await readSong(file).catch((e: unknown) => ({
-    fingerprint: null,
-    meta: null,
-    unplayable: null,
-    error: errorMessage(e),
-  }))
+  const { fingerprint, meta, unplayable, error, read_error } = await readSong(file).then(
+    (read) => ({ ...read, read_error: null }),
+    (e: unknown) => ({
+      fingerprint: null,
+      meta: null,
+      unplayable: null,
+      error: null,
+      read_error: errorMessage(e),
+    }),
+  )
   return {
     id: songId(file.path),
     path: file.path,
@@ -212,6 +217,7 @@ export async function indexFile(file: FoundFile, now = Date.now()): Promise<Song
     artist: meta?.artist.trim() ?? '',
     album: meta?.album.trim() ?? '',
     error,
+    read_error,
     unplayable,
   }
 }
@@ -233,6 +239,7 @@ export interface IndexerOptions {
 export interface ScanResult {
   found: number
   added: number
+  /** Known files that are different, or can be read where they couldn't, or the other way around. */
   updated: number
   /** Files that were renamed or moved to another folder. */
   moved: number
@@ -248,12 +255,17 @@ export interface ScanResult {
   unreadable: string[]
 }
 
+/** What a song was and becomes; null where there is none. */
+type SongChange = [before: SongRow | null, after: SongRow | null]
+
 /** Incremental library indexer: only new or changed files are opened. */
 export class Indexer {
   private running: Promise<ScanResult> | null = null
   status: ScanStatus
+  private readonly log: AuditLog
 
   constructor(private readonly opts: IndexerOptions) {
+    this.log = new AuditLog(opts.db)
     this.status = { ...initialScan, songCount: opts.songs.count() }
   }
 
@@ -262,15 +274,15 @@ export class Indexer {
     this.opts.onStatus?.(this.status)
   }
 
-  /** Start a scan, or join the one already running. */
-  scan(): Promise<ScanResult> {
-    this.running ??= this.run().finally(() => {
+  /** Start a scan, or join the one already running, whoever started that. */
+  scan(startedBy: ScanStarter = 'manual'): Promise<ScanResult> {
+    this.running ??= this.run(startedBy).finally(() => {
       this.running = null
     })
     return this.running
   }
 
-  private async run(): Promise<ScanResult> {
+  private async run(startedBy: ScanStarter): Promise<ScanResult> {
     const {
       db,
       songs,
@@ -280,10 +292,27 @@ export class Indexer {
       concurrency = 8,
       batchSize = BATCH_SIZE,
     } = this.opts
+    /** The time of this scan: what it logs and what it marks. */
+    const startedAt = now().epochMilliseconds
+    // Filled in as the scan goes, so that a failed one can say how far it got.
+    const result: ScanResult = {
+      found: 0,
+      added: 0,
+      updated: 0,
+      moved: 0,
+      removed: 0,
+      missing: 0,
+      back: 0,
+      unchanged: 0,
+      kept: 0,
+      unreadable: [],
+    }
+    let scanId: number | undefined
     this.update({ running: true, done: 0, total: 0, lastError: null })
     try {
-      const select = db.prepare('SELECT path, size, mtime_ms, fingerprint, missing_since FROM songs')
-      const known = new Map((select.all() as unknown as KnownSong[]).map((s) => [s.path, s]))
+      scanId = this.log.startScan(startedBy, startedAt)
+      const select = db.prepare('SELECT * FROM songs')
+      const known = new Map((select.all() as unknown as SongRow[]).map((s) => [s.path, s]))
       const files: FoundFile[] = []
       const unreadable = new Set<string>()
       for await (const f of walkLibrary(root, (path) => unreadable.add(path))) {
@@ -297,81 +326,90 @@ export class Indexer {
       }
 
       const plan = planScan(known, files, unreadable)
+      result.found = files.length
+      result.unchanged = plan.unchanged
+      result.kept = plan.kept
+      result.unreadable = plan.unreadable
       let done = files.length - plan.read.length
       this.update({ done })
 
       const upsert = db.prepare(`
-        INSERT INTO songs (id, path, category, subcategory, title, artist, album, size, mtime_ms, indexed_at, error, unplayable, missing_since, fingerprint)
-        VALUES (:id, :path, :category, :subcategory, :title, :artist, :album, :size, :mtime_ms, :indexed_at, :error, :unplayable, :missing_since, :fingerprint)
+        INSERT INTO songs (id, path, category, subcategory, title, artist, album, size, mtime_ms, indexed_at, error, read_error, unplayable, missing_since, fingerprint, added_at)
+        VALUES (:id, :path, :category, :subcategory, :title, :artist, :album, :size, :mtime_ms, :indexed_at, :error, :read_error, :unplayable, :missing_since, :fingerprint, :added_at)
         ON CONFLICT (path) DO UPDATE SET
           category = excluded.category, subcategory = excluded.subcategory,
           title = excluded.title, artist = excluded.artist,
           album = excluded.album, size = excluded.size, mtime_ms = excluded.mtime_ms,
-          indexed_at = excluded.indexed_at, error = excluded.error,
+          indexed_at = excluded.indexed_at, error = excluded.error, read_error = excluded.read_error,
           unplayable = excluded.unplayable, missing_since = excluded.missing_since,
-          fingerprint = excluded.fingerprint`)
+          fingerprint = excluded.fingerprint, added_at = excluded.added_at`)
       const remove = db.prepare('DELETE FROM songs WHERE path = ?')
-      const mark = db.prepare('UPDATE songs SET missing_since = ? WHERE path = ?')
-      const result: ScanResult = {
-        found: files.length,
-        added: 0,
-        updated: 0,
-        moved: 0,
-        removed: 0,
-        missing: 0,
-        back: plan.back.length,
-        unchanged: plan.unchanged,
-        kept: plan.kept,
-        unreadable: plan.unreadable,
+      /**
+       * Make changes to songs in one transaction, each with its log entry, and count them once they are in.
+       * This is the only way that a scan writes a song.
+       */
+      const write = (changes: SongChange[]) => {
+        const kinds = transaction(db, () =>
+          changes.map(([before, after]) => {
+            if (before && before.path !== after?.path) remove.run(before.path)
+            if (after) upsert.run({ ...after })
+            return this.log.record(before, after, startedAt)
+          }),
+        )
+        // Only a file that was read can turn out to be as it was.
+        for (const kind of kinds) result[kind ? COUNTED_AS[kind] : 'unchanged']++
       }
+
       // Their files are there, whatever the reading below finds out about them.
-      transaction(db, () => plan.back.forEach((path) => mark.run(null, path)))
+      write(plan.back.map((song) => [song, { ...song, missing_since: null }]))
 
       // Read headers in parallel one chunk at a time, then write each chunk in a single transaction.
       for (let i = 0; i < plan.read.length; i += batchSize) {
         const rows = await mapLimit(plan.read.slice(i, i + batchSize), concurrency, (f) => indexFile(f))
-        transaction(db, () => {
-          for (const row of rows) {
-            const old = known.get(row.path)
-            plan.contents.add(row.fingerprint)
-            // Only a file that holds something new for its path can be a song from elsewhere.
-            const isNew = row.fingerprint !== null && row.fingerprint !== old?.fingerprint
-            const from = isNew ? plan.gone.get(row.fingerprint)?.pop() : undefined
-            if (from) {
-              remove.run(from.path)
-              result.moved++
-            } else if (!old) result.added++
-            else if (old.missing_since === null) result.updated++
-            else result.back++
+        const changes: SongChange[] = []
+        for (const row of rows) {
+          const old = known.get(row.path) ?? null
+          if (old && row.read_error !== null) {
             // What is known about a song is better than nothing.
-            if (row.fingerprint === null && old) mark.run(null, row.path)
-            else upsert.run({ ...row })
+            changes.push([old, { ...old, read_error: row.read_error, missing_since: null }])
+            continue
           }
-        })
+          plan.contents.add(row.fingerprint)
+          // Only a file that holds something new for its path can be a song from elsewhere.
+          const isNew = row.fingerprint !== null && row.fingerprint !== old?.fingerprint
+          const from = isNew ? plan.gone.get(row.fingerprint)?.pop() : undefined
+          // It took the place of another song. A row that was never read is this same file, not another.
+          if (from && old?.fingerprint) changes.push([old, null])
+          const before = from ?? old
+          changes.push([before, { ...row, added_at: before ? before.added_at : startedAt }])
+        }
+        write(changes)
         done += rows.length
         this.update({ done, songCount: songs.count() })
       }
 
       // Plain numbers: any period can be compared, however long.
-      const time = now().epochMilliseconds
       const period = missingPeriod.total('milliseconds')
-      transaction(db, () => {
-        for (const song of [...plan.gone.values()].flat()) {
-          // A copy of the song is there, so nothing is missing.
-          const copied = song.fingerprint !== null && plan.contents.has(song.fingerprint)
-          if (copied || time - (song.missing_since ?? time) >= period) {
-            remove.run(song.path)
-            result.removed++
-          } else if (song.missing_since === null) {
-            mark.run(time, song.path)
-            result.missing++
-          }
-        }
-      })
+      const gone: SongChange[] = []
+      for (const song of [...plan.gone.values()].flat()) {
+        // A copy of the song is there, so nothing is missing.
+        const copied = song.fingerprint !== null && plan.contents.has(song.fingerprint)
+        if (copied || startedAt - (song.missing_since ?? startedAt) >= period) gone.push([song, null])
+        else if (song.missing_since === null) gone.push([song, { ...song, missing_since: startedAt }])
+      }
+      write(gone)
 
-      this.update({ running: false, done, songCount: songs.count(), lastFinishedAt: Date.now() })
+      const finishedAt = now().epochMilliseconds
+      this.log.deleteQuietScans(finishedAt)
+      this.log.endScan(scanId, finishedAt, result)
+      this.update({ running: false, done, songCount: songs.count(), lastFinishedAt: finishedAt })
       return result
     } catch (e) {
+      try {
+        if (scanId !== undefined) this.log.endScan(scanId, now().epochMilliseconds, result, errorMessage(e))
+      } catch (logError) {
+        console.error('Could not record the failed scan:', logError)
+      }
       this.update({ running: false, lastError: errorMessage(e) })
       throw e
     }

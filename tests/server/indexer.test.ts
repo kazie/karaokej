@@ -7,7 +7,7 @@ import { Indexer, songId, type IndexerOptions } from '../../server/indexer'
 import { parseSearch, SongRepository } from '../../server/songs'
 import { buildKfn } from '../../src/kfn/buildKfn'
 import { KfnEntryType } from '../../src/kfn/parseKfn'
-import { AVI, kfnBytes, MP3, tempLibrary, WEEK } from './helpers'
+import { AVI, kfnBytes, MP3, tempLibrary, isRoot, WEEK } from './helpers'
 
 let lib: ReturnType<typeof tempLibrary>
 let db: Database
@@ -35,6 +35,29 @@ const indexer = (options: Partial<IndexerOptions> = {}) =>
 /** For scans that remove a deleted song at once. */
 const atOnce = { missingPeriod: Temporal.Duration.from({ seconds: 0 }) }
 const rows = () => db.prepare('SELECT * FROM songs ORDER BY path').all()
+
+const KVALL = 'Övrigt/Kväll.KFN'
+const POKEMON = 'Anime/P/Pokémon.kfn'
+let clock: Temporal.Instant
+
+/** Two times that a file can be given. */
+const OLD = new Date('2024-01-01T00:00:00Z')
+const NEW = new Date('2025-01-01T00:00:00Z')
+const put = (path: string, data: Uint8Array | string, time: Date) => {
+  lib.write(path, data)
+  lib.touch(path, time)
+}
+
+beforeEach(() => {
+  clock = Temporal.Instant.from('2026-01-01T00:00:00Z')
+})
+
+const wait = (time: Temporal.DurationLike) => {
+  clock = clock.add(time)
+}
+const later = { now: () => clock }
+/** A scan by the test clock. */
+const scan = (options: Partial<IndexerOptions> = {}) => indexer({ ...later, ...options }).scan()
 
 /** Scan while a file or folder has other permissions. */
 async function scanWithMode(path: string, mode: number, options?: Partial<IndexerOptions>) {
@@ -88,8 +111,7 @@ const longKfn = (title: string) =>
     ],
   })
 
-// Root ignores permissions.
-const itAsUser = it.skipIf(process.getuid?.() === 0)
+const itAsUser = it.skipIf(isRoot)
 
 describe('Indexer', () => {
   it('indexes .kfn files with metadata, categories and fallbacks', async () => {
@@ -347,26 +369,21 @@ describe('Indexer', () => {
   })
 
   it('records a failed scan', async () => {
-    const ix = indexer({ root: join(lib.root, 'missing') })
+    const ix = indexer({ ...later, root: join(lib.root, 'missing') })
     await expect(ix.scan()).rejects.toThrow()
     expect(ix.status.lastError).toMatch(/ENOENT/)
+    expect(db.prepare('SELECT * FROM scans').all()).toEqual([
+      expect.objectContaining({
+        started_by: 'manual',
+        finished_at: clock.epochMilliseconds,
+        found: 0,
+        error: expect.stringMatching(/ENOENT/),
+      }),
+    ])
   })
 })
 
 describe('Indexer, songs whose file is gone', () => {
-  const KVALL = 'Övrigt/Kväll.KFN'
-  const POKEMON = 'Anime/P/Pokémon.kfn'
-  let clock: Temporal.Instant
-
-  beforeEach(() => {
-    clock = Temporal.Instant.from('2026-01-01T00:00:00Z')
-  })
-
-  const wait = (time: Temporal.DurationLike) => {
-    clock = clock.add(time)
-  }
-  const later = { now: () => clock }
-  const scan = () => indexer(later).scan()
   /** Every listed song, by path: whether it is marked as missing. */
   const listed = () => Object.fromEntries(songs.search().songs.map((s) => [s.path, s.missing ?? false]))
   it('marks a deleted song, and removes it 7 days after the scan that first missed it', async () => {
@@ -444,7 +461,7 @@ describe('Indexer, songs whose file is gone', () => {
       await scan()
     }
     lib.move('Jul/Snow v2.kfn', 'Jul/Snow.kfn')
-    expect(await scan()).toMatchObject({ found: 6, added: 0, updated: 0, moved: 1, back: 0, missing: 0 })
+    expect(await scan()).toMatchObject({ added: 0, updated: 0, moved: 1, back: 0, missing: 0, removed: 1 })
     expect(listed()).toMatchObject({ 'Jul/Snow.kfn': false })
     expect(listed()).not.toHaveProperty(['Jul/Snow v2.kfn'])
     expect(songs.byId(songId('Jul/Snow.kfn'))?.title).toBe('Snow, remastered')
@@ -469,9 +486,8 @@ describe('Indexer, songs whose file is gone', () => {
     expect(listed()).not.toHaveProperty([KVALL])
   })
 
-  const TIME = new Date('2025-01-01T00:00:00Z')
   /** Songs of titles that are equally long have the same size, and here the same time too. */
-  const twin = (path: string, title: string) => utimesSync(lib.write(path, kfnBytes(title)), TIME, TIME)
+  const twin = (path: string, title: string) => put(path, kfnBytes(title), NEW)
 
   it.each([
     {
@@ -513,7 +529,7 @@ describe('Indexer, songs whose file is gone', () => {
   })
 
   it.each([
-    { what: 'untouched', date: TIME, updated: 0 },
+    { what: 'untouched', date: NEW, updated: 0 },
     // Read again, so it is the copy that the scan has just seen.
     { what: 'given a new date', date: new Date(), updated: 1 },
   ])('removes a deleted copy of a song at once, the other one $what', async ({ date, updated }) => {
@@ -521,7 +537,7 @@ describe('Indexer, songs whose file is gone', () => {
     twin('Twin/b.kfn', 'Abc')
     await scan()
     lib.remove('Twin/a.kfn')
-    utimesSync(join(lib.root, 'Twin/b.kfn'), date, date)
+    lib.touch('Twin/b.kfn', date)
     expect(await scan()).toMatchObject({ updated, moved: 0, missing: 0, removed: 1 })
     expect(listed()).not.toHaveProperty(['Twin/a.kfn'])
     expect(listed()).toMatchObject({ 'Twin/b.kfn': false })
@@ -597,9 +613,336 @@ describe('Indexer, songs whose file is gone', () => {
     })
     expect(listed()).toMatchObject({ [KVALL]: true, 'Övrigt/new.kfn': false })
 
-    expect(await scan()).toMatchObject({ found: 5, added: 0, updated: 0, moved: 1, unchanged: 4 })
+    // The row at the new place was never read, so it was this song all along: nothing is removed.
+    expect(await scan()).toMatchObject({ found: 5, added: 0, updated: 0, moved: 1, removed: 0, unchanged: 4 })
     expect(listed()).not.toHaveProperty([KVALL])
     expect(songs.count()).toBe(5)
+  })
+})
+
+describe('Indexer, the log', () => {
+  const entries = () =>
+    db
+      .prepare('SELECT kind, path, details FROM song_changes ORDER BY id')
+      .all()
+      .map(({ kind, path, details }) => ({
+        kind: kind as string,
+        path: path as string,
+        details: details === null ? null : (JSON.parse(details as string) as unknown),
+      }))
+  /** What a scan adds to the log. */
+  async function logOf(options?: Partial<IndexerOptions>) {
+    const before = entries().length
+    await scan(options)
+    return entries().slice(before)
+  }
+  const scans = () => db.prepare('SELECT * FROM scans ORDER BY id').all()
+  const lastScan = () => scans().at(-1)!
+  const addedAt = (path: string) => songs.byId(songId(path))?.added_at
+
+  const kvall = (title = 'Kväll') => kfnBytes(title, 'Någon')
+  const failReads = (message: string) => mockReads(() => () => Promise.reject(new Error(message)))
+
+  beforeEach(() => {
+    put(KVALL, kvall(), OLD)
+  })
+
+  it('logs every file of a new library as added, with what is wrong with it', async () => {
+    lib.write('Old/avi.kfn', kfnBytes('Old AVI', '', '', AVI))
+    const log = await logOf()
+    expect(log).toHaveLength(6)
+    expect(log).toEqual(
+      expect.arrayContaining([
+        { kind: 'added', path: KVALL, details: null },
+        { kind: 'added', path: POKEMON, details: null },
+        { kind: 'added', path: 'Old/avi.kfn', details: { unplayable: [null, 'AVI'] } },
+        {
+          kind: 'added',
+          path: 'Övrigt/broken.kfn',
+          details: { error: [null, expect.stringMatching(/KFNB/)] },
+        },
+      ]),
+    )
+    expect(db.prepare('SELECT at, title, artist FROM song_changes WHERE path = ?').get(KVALL)).toEqual({
+      at: clock.epochMilliseconds,
+      title: 'Kväll',
+      artist: 'Någon',
+    })
+    expect(addedAt(KVALL)).toBe(clock.epochMilliseconds)
+  })
+
+  it('logs a changed file, with the old and new value of what differs', async () => {
+    await scan()
+    const added = clock.epochMilliseconds
+    wait({ hours: 1 })
+    put(KVALL, kvall('Kväll, again'), NEW)
+    expect(await logOf()).toEqual([
+      {
+        kind: 'changed',
+        path: KVALL,
+        details: {
+          title: ['Kväll', 'Kväll, again'],
+          size: [kvall().length, kvall('Kväll, again').length],
+          mtime_ms: [OLD.getTime(), NEW.getTime()],
+        },
+      },
+    ])
+    expect(lastScan()).toMatchObject({ updated: 1 })
+    expect(addedAt(KVALL)).toBe(added)
+  })
+
+  it('logs a moved file once, and the song keeps when it was added', async () => {
+    await scan()
+    const added = clock.epochMilliseconds
+    wait({ hours: 1 })
+    lib.move(KVALL, 'Jul/Kväll.kfn')
+    expect(await logOf()).toEqual([
+      { kind: 'moved', path: 'Jul/Kväll.kfn', details: { path: [KVALL, 'Jul/Kväll.kfn'] } },
+    ])
+    expect(addedAt('Jul/Kväll.kfn')).toBe(added)
+  })
+
+  it('logs a missing song once when it goes, and once when it is removed', async () => {
+    await scan()
+    lib.remove(KVALL)
+    expect(await logOf()).toEqual([{ kind: 'missing', path: KVALL, details: null }])
+    expect(await logOf()).toEqual([])
+    wait({ hours: 3 * 24 })
+    expect(await logOf()).toEqual([])
+    wait({ hours: 4 * 24 })
+    expect(await logOf()).toEqual([{ kind: 'removed', path: KVALL, details: null }])
+    expect(await logOf()).toEqual([])
+    expect(db.prepare("SELECT title, artist FROM song_changes WHERE kind = 'removed'").get()).toEqual({
+      title: 'Kväll',
+      artist: 'Någon',
+    })
+  })
+
+  it.each([
+    { what: 'as it was', title: null, details: null },
+    {
+      what: 'changed',
+      title: 'Kvall',
+      details: {
+        title: ['Kväll', 'Kvall'],
+        size: expect.anything(),
+        mtime_ms: [OLD.getTime(), NEW.getTime()],
+      },
+    },
+  ])('logs a missing song that is back $what', async ({ title, details }) => {
+    await scan()
+    lib.move(KVALL, 'away')
+    await scan()
+    lib.move('away', KVALL)
+    if (title) put(KVALL, kvall(title), NEW)
+    expect(await logOf()).toEqual([{ kind: 'back', path: KVALL, details }])
+    expect(lastScan()).toMatchObject({ back: 1, updated: 0 })
+  })
+
+  it('logs a damaged file as broken once, and as fixed once', async () => {
+    await scan()
+    put(KVALL, 'damaged', NEW)
+    expect(await logOf()).toEqual([
+      {
+        kind: 'broken',
+        path: KVALL,
+        details: expect.objectContaining({ error: [null, expect.stringMatching(/KFNB/)] }),
+      },
+    ])
+    expect(await logOf()).toEqual([])
+    expect(await logOf()).toEqual([])
+    put(KVALL, kvall(), OLD)
+    expect(await logOf()).toEqual([
+      {
+        kind: 'fixed',
+        path: KVALL,
+        details: expect.objectContaining({ error: [expect.stringMatching(/KFNB/), null] }),
+      },
+    ])
+    expect(await logOf()).toEqual([])
+  })
+
+  it('keeps what it knows of a file that cannot be read, and logs it as broken once', async () => {
+    await scan()
+    put(KVALL, kvall('Unseen song'), NEW)
+    await failReads('EIO')
+    expect(await logOf()).toEqual([{ kind: 'broken', path: KVALL, details: { read_error: [null, 'EIO'] } }])
+    expect(songs.byId(songId(KVALL))).toMatchObject({ title: 'Kväll', mtime_ms: OLD.getTime(), error: null })
+    expect(lastScan()).toMatchObject({ updated: 1 })
+
+    // Another message for the same trouble.
+    vi.restoreAllMocks()
+    await failReads('ETIMEDOUT')
+    expect(await logOf()).toEqual([])
+    expect(lastScan()).toMatchObject({ updated: 0 })
+
+    vi.restoreAllMocks()
+    expect(await logOf()).toEqual([
+      {
+        kind: 'fixed',
+        path: KVALL,
+        details: {
+          title: ['Kväll', 'Unseen song'],
+          size: expect.anything(),
+          mtime_ms: [OLD.getTime(), NEW.getTime()],
+          read_error: ['ETIMEDOUT', null],
+        },
+      },
+    ])
+  })
+
+  it('logs a new file that cannot be read with its read error, not as damaged', async () => {
+    await failReads('EIO')
+    expect(await logOf()).toContainEqual({
+      kind: 'added',
+      path: KVALL,
+      details: { read_error: [null, 'EIO'] },
+    })
+    expect(songs.byId(songId(KVALL))).toMatchObject({ error: null, read_error: 'EIO' })
+  })
+
+  it('reads a file that could not be read again, even if it is the old file with its old time', async () => {
+    await scan()
+    lib.touch(KVALL, NEW)
+    await failReads('EIO')
+    await scan()
+    vi.restoreAllMocks()
+    lib.touch(KVALL, OLD)
+    expect(await logOf()).toEqual([{ kind: 'fixed', path: KVALL, details: { read_error: ['EIO', null] } }])
+    expect(await scan()).toMatchObject({ updated: 0, unchanged: 5 })
+  })
+
+  it('logs nothing when an upgrade has every file read again', async () => {
+    await scan()
+    const log = entries()
+    db.exec('UPDATE songs SET mtime_ms = -1')
+    expect(await scan()).toMatchObject({ updated: 0, unchanged: 5 })
+    expect(entries()).toEqual(log)
+
+    // What did change is logged, without the time that was never known.
+    db.exec('UPDATE songs SET mtime_ms = -1')
+    put(KVALL, kvall('Kvall'), NEW)
+    expect(await logOf()).toEqual([
+      { kind: 'changed', path: KVALL, details: { title: ['Kväll', 'Kvall'], size: expect.anything() } },
+    ])
+  })
+
+  it('gives a missing song and its entry the same time, however long the scan takes', async () => {
+    await scan()
+    lib.remove(KVALL)
+    const ticking = () => (clock = clock.add({ seconds: 1 }))
+    await scan({ now: ticking })
+    const { at } = db.prepare("SELECT at FROM song_changes WHERE kind = 'missing'").get() as { at: number }
+    expect(songs.byId(songId(KVALL))?.missing_since).toBe(at)
+  })
+
+  itAsUser('logs nothing about songs in a folder that cannot be read', async () => {
+    await scan()
+    const log = entries()
+    await scanWithMode('Anime', 0o000, later)
+    expect(entries()).toEqual(log)
+    expect(lastScan()).toMatchObject({ kept: 2, unreadable: '["Anime"]', error: null })
+    await scan()
+    expect(entries()).toEqual(log)
+  })
+
+  it('logs a song whose file another song was moved onto as removed', async () => {
+    await scan()
+    lib.move(KVALL, POKEMON)
+    expect(await logOf()).toEqual([
+      { kind: 'removed', path: POKEMON, details: null },
+      { kind: 'moved', path: POKEMON, details: expect.objectContaining({ path: [KVALL, POKEMON] }) },
+    ])
+    expect(lastScan()).toMatchObject({ moved: 1, removed: 1 })
+  })
+
+  it('counts in a scan what it logs, with everything happening at once', async () => {
+    put('Jul/break.kfn', kfnBytes('Break'), OLD)
+    put('Jul/fix.kfn', 'to be fixed', OLD)
+    await scan()
+    lib.move(KVALL, 'away')
+    lib.remove(POKEMON)
+    await scan()
+    wait({ hours: 8 * 24 })
+    lib.move('away', KVALL)
+    lib.write('Jul/new.kfn', kfnBytes('New'))
+    put('root.kfn', kfnBytes('Root, changed'), NEW)
+    lib.move('Anime/O/ONE PIECE - We Are!.kfn', 'Anime/O/We Are!.kfn')
+    lib.remove('Övrigt/broken.kfn')
+    put('Jul/break.kfn', 'now damaged', NEW)
+    put('Jul/fix.kfn', kfnBytes('Fixed'), NEW)
+
+    const kinds = (await logOf({ batchSize: 2 })).map((e) => e.kind)
+    expect(kinds.sort()).toEqual([
+      'added',
+      'back',
+      'broken',
+      'changed',
+      'fixed',
+      'missing',
+      'moved',
+      'removed',
+    ])
+    expect(lastScan()).toMatchObject({
+      ...{ found: 6, added: 1, updated: 3, moved: 1, missing: 1, back: 1, removed: 1, kept: 0 },
+      unreadable: '[]',
+      error: null,
+    })
+  })
+
+  it('writes a song and its entry together or neither, and counts only what is written', async () => {
+    db.exec(`CREATE TRIGGER fail BEFORE INSERT ON song_changes WHEN new.path = 'root.kfn'
+             BEGIN SELECT RAISE(ABORT, 'no room'); END`)
+    await expect(scan({ batchSize: 1 })).rejects.toThrow('no room')
+    expect(songs.byId(songId('root.kfn'))).toBeUndefined()
+    expect(entries()).toHaveLength(songs.count())
+    expect(lastScan()).toMatchObject({ found: 5, added: songs.count(), error: 'no room' })
+  })
+
+  it('records every scan, with when and what started it', async () => {
+    const started = clock.epochMilliseconds
+    let calls = 0
+    // The time moves on while the scan runs.
+    const ix = indexer({ now: () => clock.add({ seconds: calls++ }) })
+    await Promise.all([ix.scan('startup'), ix.scan('timer')])
+    await indexer(later).scan('timer')
+    await indexer(later).scan()
+    expect(scans().map((s) => s.started_by)).toEqual(['startup', 'timer', 'manual'])
+    expect(scans()[0]).toMatchObject({ started_at: started, found: 5, added: 5, error: null })
+    expect(scans()[0]!.finished_at).toBeGreaterThan(started)
+  })
+
+  it('reports why a scan failed even if that cannot be recorded', async () => {
+    db.exec(`CREATE TRIGGER fail BEFORE UPDATE ON scans BEGIN SELECT RAISE(ABORT, 'no room'); END`)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const ix = indexer({ root: join(lib.root, 'nowhere') })
+    await expect(ix.scan()).rejects.toThrow(/ENOENT/)
+    expect(ix.status).toMatchObject({ running: false, lastError: expect.stringMatching(/ENOENT/) })
+    expect(logged).toHaveBeenCalled()
+  })
+
+  it('deletes scans that did nothing after 90 days, but no others', async () => {
+    lib.write('Net/a.kfn', kfnBytes('A'))
+    lib.write('Net/b.kfn', kfnBytes('B'))
+    const ids = () => scans().map((s) => s.id)
+    await scan() // 1: added
+    await scan() // 2: nothing
+    await expect(scan({ root: join(lib.root, 'nowhere') })).rejects.toThrow() // 3: failed
+    failReading((folder) => folder === join(lib.root, 'Net'), 'EIO')
+    await scan() // 4: kept
+    vi.restoreAllMocks()
+    // 5: the server stopped before it was done.
+    db.prepare("INSERT INTO scans (started_by, started_at) VALUES ('startup', ?)").run(
+      clock.epochMilliseconds,
+    )
+
+    wait({ hours: 90 * 24 })
+    await scan() // 6: nothing
+    expect(ids()).toEqual([1, 2, 3, 4, 5, 6])
+    wait({ milliseconds: 1 })
+    await scan() // 7: nothing
+    expect(ids()).toEqual([1, 3, 4, 5, 6, 7])
+    expect(entries()).toHaveLength(7)
   })
 })
 
