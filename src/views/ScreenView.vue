@@ -21,6 +21,8 @@ const TITLE_CARD_MS = 6000
 /** Time to read why a song was skipped. The next one starts meanwhile. */
 const PROBLEM_MS = 12_000
 const UP_NEXT_BEFORE_END_MS = 20_000
+/** A song that is taken up again starts this far before where it was, so that the singer can catch up. */
+const RESUME_REWIND_MS = 3000
 const TOOLBAR_HIDE_MS = 3000
 
 const { connect, getInfo, fetchSongFile } = useServices()
@@ -34,8 +36,8 @@ const homeUrl = computed(() => baseUrl(info.value, window.location))
 
 /** Browsers only allow audio after a user gesture on the page. */
 const started = ref(false)
-/** The parsed song and the queue item it belongs to. */
-const loaded = shallowRef<{ itemId: string; song: KaraokeSong } | null>(null)
+/** The parsed song, the queue item it belongs to, and where in it to start. */
+const loaded = shallowRef<{ itemId: string; song: KaraokeSong; startMs: number } | null>(null)
 const showTitleCard = ref(false)
 /** Why a song was just skipped (the session's `lastError`), for as long as it takes to read. */
 const problem = ref<string | null>(null)
@@ -98,6 +100,8 @@ watch(
     }
     if (!isStarted || loaded.value?.itemId === itemId) return
     const item = current.value!
+    // A song that is already playing or paused has been started before, e.g. before a reload.
+    const resumes = state.value!.status !== 'loading'
     loadController?.abort()
     const controller = (loadController = new AbortController())
     loaded.value = null
@@ -112,7 +116,10 @@ watch(
       if (controller.signal.aborted) return
       const song = loadSong(parseKfn(bytes))
       for (const warning of song.warnings) console.warn(`${item.song.title}: ${warning}`)
-      loaded.value = { itemId, song }
+      // Read only now: Restart may have been pressed during the download. No player here has reported
+      // a position of its own yet.
+      const startMs = resumes ? Math.max(0, state.value!.positionMs - RESUME_REWIND_MS) : 0
+      loaded.value = { itemId, song, startMs }
       waitingItemId.value = null
       showTitleCard.value = true
       clearTimeout(titleTimer)
@@ -198,6 +205,7 @@ onBeforeUnmount(() => {
       v-if="playing && state"
       ref="player"
       :song="playing.song"
+      :start-ms="playing.startMs"
       :paused="state.status === 'paused' || !started"
       :request="state.request"
       :playback-rate="state.playbackRate"
