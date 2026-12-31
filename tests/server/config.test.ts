@@ -12,6 +12,14 @@ describe('loadConfig', () => {
     expect(rescanSeconds('0.5')).toBe(30)
   })
 
+  it('counts a longer interval than a timer can hold as the longest one', () => {
+    expect(rescanSeconds('35791')).toBe(35791 * 60)
+    for (const text of ['35792', '43200', '1e300', '1e307']) {
+      // The most that `setInterval` takes is 2,147,483,647 ms.
+      expect(rescanSeconds(text)).toBe(2_147_483)
+    }
+  })
+
   it('re-indexes only on request when that is unset, 0 or nonsense', () => {
     for (const text of [undefined, '', '0', '-5', 'often', 'Infinity']) {
       expect(rescanSeconds(text)).toBeUndefined()

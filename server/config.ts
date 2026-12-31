@@ -17,10 +17,17 @@ export interface Config {
   password: string | undefined
 }
 
+/** About 24.8 days. With a longer interval than a timer can hold, `setInterval` runs every millisecond. */
+const LONGEST_INTERVAL_SECONDS = Math.floor((2 ** 31 - 1) / 1000)
+
 /** Accepts fractions, which `Temporal.Duration` doesn't; anything else that isn't above 0 turns it off. */
 function minutes(text: string | undefined): Temporal.Duration | null {
-  const seconds = Math.round(Number(text) * 60)
-  return seconds > 0 && Number.isFinite(seconds) ? Temporal.Duration.from({ seconds }) : null
+  const value = Number(text)
+  const seconds = Math.round(value * 60)
+  // The minutes, not the seconds: a huge number of minutes is a long interval, although its seconds overflow.
+  return seconds > 0 && Number.isFinite(value)
+    ? Temporal.Duration.from({ seconds: Math.min(seconds, LONGEST_INTERVAL_SECONDS) })
+    : null
 }
 
 /** 7 days when unset or empty. Accepts fractions, so it counts in milliseconds. */
