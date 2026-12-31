@@ -5,7 +5,7 @@ import type { ScanStarter } from './auditLog'
 import { loadConfig, socketPathFrom } from './config'
 import { serveControl } from './control'
 import { openDb } from './db/database'
-import { Indexer } from './indexer'
+import { Indexer, type ScanOutcome } from './indexer'
 import { PlayCounts } from './plays'
 import { ROOM_CLEANUP_INTERVAL, RoomRegistry } from './rooms'
 import { RoomStore } from './roomStore'
@@ -16,6 +16,19 @@ const db = openDb(config.dbPath)
 const songs = new SongRepository(db)
 const plays = config.playStats ? new PlayCounts(db) : undefined
 const rooms = new RoomRegistry({ songs, store: new RoomStore(db), plays })
+function logScan(outcome: ScanOutcome) {
+  if ('error' in outcome) {
+    console.error('Library scan failed:', outcome.error)
+    return
+  }
+  const r = outcome.result
+  console.log(
+    `Library indexed: ${r.found} files (${r.added} new, ${r.updated} changed, ${r.moved} moved, ` +
+      `${r.back} back). Songs: ${r.missing} newly missing, ${r.removed} removed`,
+  )
+  if (r.kept > 0)
+    console.warn(`Kept ${r.kept} songs this scan couldn't reach. Unreadable: ${r.unreadable.join(', ')}`)
+}
 const indexer = new Indexer({
   db,
   songs,
@@ -23,6 +36,7 @@ const indexer = new Indexer({
   missingPeriod: config.missingPeriod,
   onStatus: (s) => rooms.setScan(s),
   onMoved: (moved) => rooms.followMoves(moved),
+  onFinished: logScan,
 })
 
 const app = createApp({ ...config, db, songs, rooms })
@@ -60,17 +74,8 @@ const heartbeat = every(HEARTBEAT, () => {
 })
 
 function rescan(startedBy: ScanStarter) {
-  indexer.scan(startedBy).then(
-    (r) => {
-      console.log(
-        `Library indexed: ${r.found} files (${r.added} new, ${r.updated} changed, ${r.moved} moved, ` +
-          `${r.back} back). Songs: ${r.missing} newly missing, ${r.removed} removed`,
-      )
-      if (r.kept > 0)
-        console.warn(`Kept ${r.kept} songs this scan couldn't reach. Unreadable: ${r.unreadable.join(', ')}`)
-    },
-    (e: unknown) => console.error('Library scan failed:', e),
-  )
+  // `logScan` has said why, if it fails.
+  indexer.scan(startedBy).catch(() => {})
 }
 rescan('startup')
 const rescanTimer = config.rescanInterval && every(config.rescanInterval, () => rescan('timer'))
