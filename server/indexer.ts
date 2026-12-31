@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Dir } from 'node:fs'
 import { open, opendir, realpath, stat, type FileHandle } from 'node:fs/promises'
-import { basename, join, relative, sep } from 'node:path'
+import { basename, join, posix, relative, sep } from 'node:path'
 import type { ScanStatus } from '../src/shared/protocol'
 import {
   entryData,
@@ -39,40 +39,70 @@ export function songId(relPath: string): string {
   return createHash('sha1').update(relPath).digest('hex').slice(0, 12)
 }
 
+/** Whether a file or folder doesn't exist any more. After any other error, it may still be there. */
+const isGone = (e: unknown): boolean =>
+  e instanceof Error && 'code' in e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')
+
 /**
  * Recursively find `.kfn` files, following symlinks but never visiting a directory twice.
- * An unreadable root throws; unreadable subdirectories (e.g. `lost+found`) are skipped.
+ * An unreadable root throws; anything else that can't be read is skipped, and its path
+ * (relative to the root, with `/` separators) goes to `onUnreadable`.
  */
-export async function* walkLibrary(root: string): AsyncGenerator<FoundFile> {
-  const seen = new Set<string>()
+export async function* walkLibrary(
+  root: string,
+  onUnreadable?: (path: string) => void,
+): AsyncGenerator<FoundFile> {
+  /** Where each folder was read, by its real path. */
+  const seen = new Map<string, string>()
+  /** Other links to a folder that was read already. */
+  const links: { path: string; readAt: string }[] = []
+  const unreadable: string[] = []
+  const relPath = (abs: string) => relative(root, abs).split(sep).join('/')
   async function* walk(dir: string): AsyncGenerator<FoundFile> {
     let entries: Dir
     try {
       const real = await realpath(dir)
-      if (seen.has(real)) return
-      seen.add(real)
+      const readAt = seen.get(real)
+      if (readAt !== undefined) {
+        // Not a link back into a folder it is in (`''` is the root): no song is known by such a path.
+        if (readAt && !relPath(dir).startsWith(readAt + '/')) links.push({ path: relPath(dir), readAt })
+        return
+      }
+      seen.set(real, relPath(dir))
       entries = await opendir(dir)
     } catch (e) {
       if (dir === root) throw e
+      if (!isGone(e)) unreadable.push(relPath(dir))
       return
     }
     const subdirs: string[] = []
     const candidates: string[] = []
-    for await (const entry of entries) {
-      const abs = join(dir, entry.name)
-      if (entry.isDirectory()) subdirs.push(abs)
-      else if (entry.isSymbolicLink() || (entry.isFile() && entry.name.toLowerCase().endsWith('.kfn'))) {
-        candidates.push(abs)
+    try {
+      for await (const entry of entries) {
+        const abs = join(dir, entry.name)
+        if (entry.isDirectory()) subdirs.push(abs)
+        else if (entry.isSymbolicLink() || (entry.isFile() && entry.name.toLowerCase().endsWith('.kfn'))) {
+          candidates.push(abs)
+        }
       }
+    } catch (e) {
+      if (dir === root) throw e
+      // Even ENOENT: some mounts need a look at each entry, and it may be only that one that's gone.
+      unreadable.push(relPath(dir))
     }
     // One stat per file (also resolving symlinks), several at a time: each is a round trip on network mounts.
-    const stats = await mapLimit(candidates, STAT_CONCURRENCY, (abs) => stat(abs).catch(() => null))
+    const stats = await mapLimit(candidates, STAT_CONCURRENCY, (abs) =>
+      stat(abs).catch((e: unknown) => {
+        if (!isGone(e)) unreadable.push(relPath(abs))
+        return null
+      }),
+    )
     for (const [i, abs] of candidates.entries()) {
       const s = stats[i]
       if (s?.isDirectory()) subdirs.push(abs)
       else if (s?.isFile() && abs.toLowerCase().endsWith('.kfn')) {
         yield {
-          path: relative(root, abs).split(sep).join('/'),
+          path: relPath(abs),
           absPath: abs,
           size: s.size,
           mtimeMs: Math.trunc(s.mtimeMs),
@@ -82,6 +112,12 @@ export async function* walkLibrary(root: string): AsyncGenerator<FoundFile> {
     for (const sub of subdirs) yield* walk(sub)
   }
   yield* walk(root)
+  // What couldn't be read in a folder can't be read by its other links either.
+  for (const { path, readAt } of links) {
+    const inside = unreadable.filter((u) => u === readAt || u.startsWith(readAt + '/'))
+    for (const u of inside) unreadable.push(path + u.slice(readAt.length))
+  }
+  for (const path of unreadable) onUnreadable?.(path)
 }
 
 /** Map with at most `limit` promises in flight, preserving order. */
@@ -196,6 +232,16 @@ export interface ScanResult {
   updated: number
   removed: number
   unchanged: number
+  /** Known songs that stay in the index although this scan couldn't reach them. */
+  kept: number
+  /** What couldn't be read, relative to the library root. Only what `kept` songs are in; sorted. */
+  unreadable: string[]
+}
+
+/** The unreadable path that a song is, or is in. Whole names only: `Anime 2/x.kfn` is not in `Anime`. */
+function blockedBy(path: string, unreadable: Set<string>): string | undefined {
+  for (let p = path; p !== '.'; p = posix.dirname(p)) if (unreadable.has(p)) return p
+  return undefined
 }
 
 /** Incremental library indexer: only new or changed files are opened. */
@@ -231,7 +277,8 @@ export class Indexer {
         ]),
       )
       const files: FoundFile[] = []
-      for await (const f of walkLibrary(root)) {
+      const unreadable = new Set<string>()
+      for await (const f of walkLibrary(root, (path) => unreadable.add(path))) {
         files.push(f)
         if (files.length % 100 === 0) this.update({ total: files.length })
       }
@@ -241,7 +288,15 @@ export class Indexer {
         throw new Error(`No .kfn files found in ${root}; keeping the existing index. Is the library mounted?`)
       }
 
-      const result: ScanResult = { found: files.length, added: 0, updated: 0, removed: 0, unchanged: 0 }
+      const result: ScanResult = {
+        found: files.length,
+        added: 0,
+        updated: 0,
+        removed: 0,
+        unchanged: 0,
+        kept: 0,
+        unreadable: [],
+      }
       const changed = files.filter((f) => {
         const row = known.get(f.path)
         if (row && row.size === f.size && row.mtime_ms === f.mtimeMs) {
@@ -275,7 +330,11 @@ export class Indexer {
       }
 
       const present = new Set(files.map((f) => f.path))
-      const gone = [...known.keys()].filter((p) => !present.has(p))
+      const missing = [...known.keys()].filter((p) => !present.has(p))
+      const blockers = missing.map((p) => blockedBy(p, unreadable))
+      const gone = missing.filter((_, i) => blockers[i] === undefined)
+      result.kept = missing.length - gone.length
+      result.unreadable = [...new Set(blockers.filter((b) => b !== undefined))].sort()
       const remove = db.prepare('DELETE FROM songs WHERE path = ?')
       transaction(db, () => gone.forEach((p) => remove.run(p)))
       result.removed = gone.length
