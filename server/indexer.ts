@@ -42,7 +42,7 @@ export function songId(relPath: string): string {
 }
 
 /** Whether a file or folder doesn't exist any more. After any other error, it may still be there. */
-const isGone = (e: unknown): boolean =>
+export const isGone = (e: unknown): boolean =>
   e instanceof Error && 'code' in e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')
 
 /**

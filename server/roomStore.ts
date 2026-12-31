@@ -4,8 +4,8 @@ import { initialState } from '../src/shared/session'
 import { parseSettings } from '../src/shared/settings'
 import type { Database } from './db/database'
 
-/** These describe the running server, so they are not saved. */
-const LIVE_ONLY = { screens: undefined, scan: undefined, lastError: undefined }
+/** These are only about right now, so they are not saved. */
+const LIVE_ONLY = { screens: undefined, scan: undefined, lastError: undefined, waiting: undefined }
 
 /** Whether a change is worth saving. What a playing song reports every second is not; it is saved along with the rest. */
 export function needsSaving(before: SessionState, after: SessionState): boolean {

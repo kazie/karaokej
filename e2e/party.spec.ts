@@ -1,5 +1,12 @@
-import { devices, expect, test, type Browser } from '@playwright/test'
+import { devices, expect, test, type Browser, type Page } from '@playwright/test'
 import type { SongPage } from '../src/shared/protocol'
+
+async function queueSongs(phone: Page, ...songs: string[]) {
+  for (const song of songs) {
+    await phone.getByRole('button', { name: song }).click()
+    await phone.getByRole('button', { name: 'Add to queue' }).click()
+  }
+}
 
 /** A room with a screen, and a phone that has queued `song`. `errors` collects both pages' errors. */
 async function startParty(browser: Browser, song = 'Demo Song') {
@@ -17,8 +24,7 @@ async function startParty(browser: Browser, song = 'Demo Song') {
 
   await phone.goto(room)
   await phone.getByRole('link', { name: 'A remote' }).click()
-  await phone.getByRole('button', { name: song }).click()
-  await phone.getByRole('button', { name: 'Add to queue' }).click()
+  await queueSongs(phone, song)
   return { screen, phone, errors }
 }
 
@@ -197,6 +203,43 @@ test('a phone chooses how long a pause must be to show the progress bar', async 
   expect(errors).toEqual([])
 })
 
+test('a song waits while the library cannot be reached, and the queue stays', async ({ browser }) => {
+  const { screen, phone, errors } = await startParty(browser)
+  await queueSongs(phone, 'Duet Demo', 'Flying Demo')
+  const playing = phone.getByRole('region', { name: 'Now playing' })
+  await expect(screen.locator('.line', { hasText: 'This is the demo song' })).toBeAttached()
+
+  const files = '**/api/songs/*/file'
+  await screen.route(files, (route) => route.fulfill({ status: 503 }))
+  await phone.getByRole('button', { name: 'Skip' }).click()
+  const why = 'The song library can’t be reached. The song starts when it is back.'
+  await expect(screen.getByText(why)).toBeVisible()
+  await expect(playing.getByText(why)).toBeInViewport({ ratio: 1 })
+  await expect(playing).toContainText('Duet Demo')
+  await expect(phone.getByRole('tab', { name: 'Queue' })).toContainText('1')
+
+  await screen.unroute(files)
+  await expect(screen.locator('.line', { hasText: 'Singer one sings the first verse' })).toBeAttached({
+    timeout: 15_000,
+  })
+  await expect(phone.getByText(why)).toHaveCount(0)
+  await expect(phone.getByRole('tab', { name: 'Queue' })).toContainText('1')
+
+  expect(errors).toEqual([])
+})
+
+test('a screen that is reloaded while the library is away says why it does not play', async ({ browser }) => {
+  const { screen, errors } = await startParty(browser)
+  await expect(screen.locator('.line', { hasText: 'This is the demo song' })).toBeAttached()
+
+  await screen.route('**/api/songs/*/file', (route) => route.fulfill({ status: 503 }))
+  await screen.reload()
+  await screen.getByRole('button', { name: 'Start windowed' }).click()
+  await expect(screen.getByText('The song library can’t be reached.')).toBeVisible()
+
+  expect(errors).toEqual([])
+})
+
 test('a song that browsers cannot play says why, and the next one starts', async ({ browser }) => {
   const { screen, phone, errors } = await startParty(browser)
   const why = /old Windows format \(AVI\).*convert it to MP3 or FLAC/
@@ -219,10 +262,7 @@ test('a song that browsers cannot play says why, and the next one starts', async
     })
   })
   await phone.reload()
-  for (const song of ['Old Format Demo', 'Duet Demo']) {
-    await phone.getByRole('button', { name: song }).click()
-    await phone.getByRole('button', { name: 'Add to queue' }).click()
-  }
+  await queueSongs(phone, 'Old Format Demo', 'Duet Demo')
   await phone.getByRole('button', { name: 'Skip' }).click()
   await expect(screen.getByRole('status')).toContainText('Could not play “Old Format Demo”')
   await expect(screen.getByRole('status')).toContainText(why)

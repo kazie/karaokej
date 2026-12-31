@@ -155,6 +155,8 @@ export interface SessionState {
   breakEndsAt: number | null
   settings: SessionSettings
   screens: number
+  /** The current song waits for the song library, which can't be reached. */
+  waiting: boolean
   /** Why the song before this one could not be played. */
   lastError: string | null
   scan: ScanStatus
@@ -189,6 +191,8 @@ export type RemoteCommand =
 export type ScreenCommand =
   /** `durationMs` is 0 when the length is unknown. */
   | { type: 'loaded'; itemId: string; durationMs: number }
+  /** The song can't be downloaded before the library is back. */
+  | { type: 'waiting'; itemId: string }
   /** `skippable`: in an intro or interlude that "Skip to next verse" can jump over. */
   | { type: 'progress'; itemId: string; positionMs: number; skippable?: boolean }
   | { type: 'ended'; itemId: string }
@@ -196,6 +200,7 @@ export type ScreenCommand =
 
 export const SCREEN_COMMANDS: ReadonlySet<ClientCommand['type']> = new Set([
   'loaded',
+  'waiting',
   'progress',
   'ended',
   'failed',

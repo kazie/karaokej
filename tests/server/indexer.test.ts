@@ -8,7 +8,7 @@ import { PlayCounts } from '../../server/plays'
 import { parseSearch, SongRepository } from '../../server/songs'
 import { buildKfn } from '../../src/kfn/buildKfn'
 import { KfnEntryType } from '../../src/kfn/parseKfn'
-import { AVI, kfnBytes, MP3, storedPlays, tempLibrary, isRoot, WEEK } from './helpers'
+import { AVI, kfnBytes, MP3, storedPlays, tempLibrary, isRoot, WEEK, withMode } from './helpers'
 
 let lib: ReturnType<typeof tempLibrary>
 let db: Database
@@ -61,14 +61,8 @@ const later = { now: () => clock }
 const scan = (options: Partial<IndexerOptions> = {}) => indexer({ ...later, ...options }).scan()
 
 /** Scan while a file or folder has other permissions. */
-async function scanWithMode(path: string, mode: number, options?: Partial<IndexerOptions>) {
-  const abs = join(lib.root, path)
-  chmodSync(abs, mode)
-  try {
-    return await indexer(options).scan()
-  } finally {
-    chmodSync(abs, 0o755)
-  }
+function scanWithMode(path: string, mode: number, options?: Partial<IndexerOptions>) {
+  return withMode(join(lib.root, path), mode, () => indexer(options).scan())
 }
 
 /** Make reading a folder fail after its first entry, as long as `fails` says so. */

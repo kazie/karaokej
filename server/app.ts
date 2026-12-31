@@ -1,6 +1,7 @@
-import { createReadStream, existsSync } from 'node:fs'
+import { createReadStream, existsSync, type Stats } from 'node:fs'
 import { opendir, stat } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
+import { once } from 'node:events'
 import { Readable } from 'node:stream'
 import { upgradeWebSocket } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
@@ -8,6 +9,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { NewRoom, NewRoomRequest, ServerInfo } from '../src/shared/protocol'
 import { WS_PATH } from '../src/shared/protocol'
+import { errorMessage } from '../src/shared/errors'
 import {
   MAIN_ROOM,
   parseRoomCode,
@@ -19,6 +21,7 @@ import {
 import { parseSettings } from '../src/shared/settings'
 import { HostAccess } from './access'
 import type { Database } from './db/database'
+import { isGone } from './indexer'
 import type { RoomConnection, RoomRegistry } from './rooms'
 import type { SongRepository } from './songs'
 
@@ -42,6 +45,15 @@ async function hasEntries(dir: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/** An empty library folder while songs are indexed usually means an unmounted share. */
+async function isLibraryReachable(root: string, songCount: number): Promise<boolean> {
+  const isFolder = await stat(root).then(
+    (s) => s.isDirectory(),
+    () => false,
+  )
+  return isFolder && ((await hasEntries(root)) || songCount === 0)
 }
 
 export function createApp(deps: AppDeps): Hono {
@@ -73,13 +85,7 @@ export function createApp(deps: AppDeps): Hono {
     } catch {
       /* reported below */
     }
-    // An empty library folder while songs are indexed usually means an unmounted share.
-    const libraryReachable =
-      (await stat(libraryRoot).then(
-        (s) => s.isDirectory(),
-        () => false,
-      )) &&
-      ((await hasEntries(libraryRoot)) || songs.count() === 0)
+    const libraryReachable = await isLibraryReachable(libraryRoot, songs.count())
     const ok = dbOk && libraryReachable
     return c.json({ ok, db: dbOk, libraryReachable }, ok ? 200 : 503)
   })
@@ -108,9 +114,25 @@ export function createApp(deps: AppDeps): Hono {
     const root = resolve(libraryRoot)
     const abs = row && resolve(root, row.path)
     if (!abs?.startsWith(root + sep)) return c.json({ error: 'Song not found' }, 404)
-    const info = await stat(abs).catch(() => null)
-    if (!info?.isFile()) return c.json({ error: 'File is no longer available' }, 410)
-    const body = Readable.toWeb(createReadStream(abs)) as ReadableStream<Uint8Array>
+    // 410 makes the screen skip the song. 503 makes it wait, so only a file that is gone for sure gets 410.
+    const gone = () => c.json({ error: 'File is no longer available' }, 410)
+    const unreachable = () => c.json({ error: 'The song library can’t be reached' }, 503)
+    let info: Stats
+    try {
+      info = await stat(abs)
+    } catch (e) {
+      return isGone(e) && (await isLibraryReachable(root, songs.count())) ? gone() : unreachable()
+    }
+    if (!info.isFile()) return gone()
+    // Opened before answering: after a 200 there is no way to say that it failed.
+    const file = createReadStream(abs)
+    try {
+      await once(file, 'open')
+    } catch (e) {
+      console.warn(`Can't open a song file: ${errorMessage(e)}`)
+      return c.json({ error: 'File can’t be opened' }, 500)
+    }
+    const body = Readable.toWeb(file) as ReadableStream<Uint8Array>
     return new Response(body, {
       headers: {
         'Content-Type': 'application/octet-stream',

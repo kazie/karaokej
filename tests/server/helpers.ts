@@ -1,4 +1,13 @@
-import { mkdtempSync, mkdirSync, renameSync, utimesSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  renameSync,
+  statSync,
+  utimesSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createApp, type AppDeps } from '../../server/app'
@@ -32,6 +41,17 @@ export function kfnBytes(title: string, artist = '', album = '', music = MP3): U
 /** A throwaway library directory; files are written relative to it. */
 /** Root ignores file permissions, so tests of them need a normal user. */
 export const isRoot = process.getuid?.() === 0
+
+/** Run while a file or folder has other permissions. */
+export async function withMode<T>(path: string, mode: number, run: () => Promise<T>): Promise<T> {
+  const before = statSync(path).mode
+  chmodSync(path, mode)
+  try {
+    return await run()
+  } finally {
+    chmodSync(path, before)
+  }
+}
 
 export function tempLibrary() {
   const root = mkdtempSync(join(tmpdir(), 'karaokej-lib-'))

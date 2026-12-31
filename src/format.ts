@@ -24,3 +24,5 @@ export function speedLabel(rate: number): string {
 /** Why a song with music in this format (`Song.unplayable`) can't be played, and what helps. The file itself isn't broken. */
 export const unplayableReason = (format: string): string =>
   `Its music is in an old Windows format (${format}) that browsers can’t play. Please ask whoever looks after the song files to convert it to MP3 or FLAC.`
+
+export const LIBRARY_WAIT_MESSAGE = 'The song library can’t be reached. The song starts when it is back.'

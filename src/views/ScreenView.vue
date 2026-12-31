@@ -53,6 +53,10 @@ const showUpNext = computed(() => {
 const playing = computed(() =>
   loaded.value && loaded.value.itemId === current.value?.id ? loaded.value : null,
 )
+/** The queue item that this screen's own download waits for the library with. */
+const waitingItemId = ref<string | null>(null)
+// The session only says it for a song that hasn't started, not for one that a reloaded screen fetches again.
+const waiting = computed(() => state.value?.waiting || current.value?.id === waitingItemId.value)
 const loadingTitle = computed(() =>
   started.value && current.value && !playing.value ? current.value.song.title : null,
 )
@@ -97,11 +101,18 @@ watch(
     const controller = (loadController = new AbortController())
     loaded.value = null
     try {
-      const bytes = await fetchSongFile(props.room, item.song.id, controller.signal)
+      const bytes = await fetchSongFile(props.room, item.song.id, controller.signal, {
+        onWaiting: () => {
+          waitingItemId.value = itemId
+          // Not a report to keep: it is said again after the next attempt.
+          send({ type: 'waiting', itemId })
+        },
+      })
       if (controller.signal.aborted) return
       const song = loadSong(parseKfn(bytes))
       for (const warning of song.warnings) console.warn(`${item.song.title}: ${warning}`)
       loaded.value = { itemId, song }
+      waitingItemId.value = null
       showTitleCard.value = true
       clearTimeout(titleTimer)
       titleTimer = setTimeout(() => (showTitleCard.value = false), TITLE_CARD_MS)
@@ -215,6 +226,7 @@ onBeforeUnmount(() => {
       :queue="state?.queue ?? []"
       :scan="state?.scan"
       :loading="loadingTitle"
+      :waiting="waiting"
       :break-ends-at="state?.status === 'break' ? state.breakEndsAt : undefined"
     />
 
