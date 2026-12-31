@@ -119,4 +119,13 @@ export const MIGRATIONS: readonly string[] = [
     SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER), 'existing', path, title, artist
     FROM songs ORDER BY path;
   `,
+  /* 8: how often songs were played. No reference to songs: the counts of a removed file stay, in case it comes back */ `
+  CREATE TABLE song_plays (
+    song_id TEXT NOT NULL,
+    -- e.g. 2026-12
+    month TEXT NOT NULL,
+    plays INTEGER NOT NULL,
+    PRIMARY KEY (song_id, month)
+  ) WITHOUT ROWID;
+  `,
 ]

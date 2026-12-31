@@ -38,4 +38,18 @@ describe('loadConfig', () => {
       expect(() => missingHours(text)).toThrow(/KARAOKEJ_MISSING_DAYS must be a number of days, 0 or more/)
     }
   })
+
+  const playStats = (text?: string) =>
+    loadConfig({ KARAOKEJ_LIBRARY: '/songs', KARAOKEJ_PLAY_STATS: text }).playStats
+
+  it('counts plays unless that is turned off', () => {
+    for (const text of [undefined, '', 'on']) expect(playStats(text)).toBe(true)
+    expect(playStats('off')).toBe(false)
+  })
+
+  it('refuses to start rather than guess whether to count plays', () => {
+    for (const text of ['false', 'no', '0', 'OFF', ' ']) {
+      expect(() => playStats(text)).toThrow(/KARAOKEJ_PLAY_STATS must be "on" or "off"/)
+    }
+  })
 })

@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { parseCommand, SessionHub } from '../../server/hub'
+import { parseCommand, SessionHub, type SessionHubOptions } from '../../server/hub'
 import { SongRepository } from '../../server/songs'
-import type { ServerMessage } from '../../src/shared/protocol'
+import type { ServerMessage, SessionState } from '../../src/shared/protocol'
 import { dbWithSongs } from './helpers'
 
-function setup(now: () => number = () => 42) {
+function setup(options: SessionHubOptions = {}) {
   const db = dbWithSongs()
   let n = 0
-  const hub = new SessionHub(new SongRepository(db), { newId: () => `item${++n}`, now })
+  const hub = new SessionHub(new SongRepository(db), {
+    newId: () => `item${++n}`,
+    now: () => 42,
+    ...options,
+  })
   const client = () => {
     const inbox: ServerMessage[] = []
     const c = hub.connect((json) => inbox.push(JSON.parse(json) as ServerMessage))
@@ -19,6 +23,23 @@ function setup(now: () => number = () => 42) {
 let ctx: ReturnType<typeof setup>
 beforeEach(() => {
   ctx = setup()
+})
+
+describe('with nothing counting plays', () => {
+  it("doesn't save the room for passing the middle of a song", () => {
+    const onSave = vi.fn()
+    const { hub, client } = setup({ onSave })
+    const { c } = client()
+    const send = (command: object) => hub.handle(c, JSON.stringify(command))
+    send({ type: 'hello', role: 'screen' })
+    send({ type: 'enqueue', songId: 's1' })
+    send({ type: 'loaded', itemId: 'item1', durationMs: 60_000 })
+    onSave.mockClear()
+
+    send({ type: 'progress', itemId: 'item1', positionMs: 40_000 })
+
+    expect(onSave).not.toHaveBeenCalled()
+  })
 })
 
 describe('parseCommand', () => {
@@ -174,7 +195,7 @@ describe('SessionHub', () => {
   it('starts the next song by itself when a break is over, but not while it is on hold', () => {
     vi.useFakeTimers()
     try {
-      const { hub, client } = setup(Date.now)
+      const { hub, client } = setup({ now: Date.now })
       const screen = client()
       const send = (command: object) => hub.handle(screen.c, JSON.stringify(command))
       send({ type: 'hello', role: 'screen' })
@@ -196,5 +217,147 @@ describe('SessionHub', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('SessionHub, counting plays', () => {
+  /** A hub with a screen, which notes the songs that are reported as played. */
+  function party(state?: SessionState) {
+    const played: string[] = []
+    const { hub, client } = setup({ state, onPlayed: (songId) => played.push(songId) })
+    const screen = () => {
+      const { c } = client()
+      const send = (command: object) => hub.handle(c, JSON.stringify(command))
+      send({ type: 'hello', role: 'screen' })
+      return send
+    }
+    const send = screen()
+    const enqueue = (...songIds: string[]) => {
+      for (const songId of songIds) send({ type: 'enqueue', songId })
+    }
+    const loaded = (itemId: string, durationMs = 60_000) => send({ type: 'loaded', itemId, durationMs })
+    const progress = (itemId: string, positionMs: number) => send({ type: 'progress', itemId, positionMs })
+    const ended = (itemId: string) => send({ type: 'ended', itemId })
+    return { hub, played, screen, send, enqueue, loaded, progress, ended }
+  }
+
+  it('counts a song once, when it reaches half its length', () => {
+    const { played, enqueue, loaded, progress, ended } = party()
+    enqueue('s1')
+    loaded('item1')
+    progress('item1', 29_999)
+    expect(played).toEqual([])
+    progress('item1', 30_000)
+    expect(played).toEqual(['s1'])
+    progress('item1', 45_000)
+    ended('item1')
+    expect(played).toEqual(['s1'])
+  })
+
+  it('counts a song that ends without having reported its second half', () => {
+    const { played, enqueue, loaded, ended } = party()
+    enqueue('s1')
+    loaded('item1')
+    ended('item1')
+    expect(played).toEqual(['s1'])
+  })
+
+  it.each([
+    { what: 'a skip', command: { type: 'skip' } },
+    { what: 'its removal', command: { type: 'remove', itemId: 'item1' } },
+    { what: 'another song being played', command: { type: 'playNow', itemId: 'item2' } },
+  ])('counts a song left by $what only if it was past the middle', ({ command }) => {
+    for (const { positionMs, counted } of [
+      { positionMs: 10_000, counted: [] },
+      { positionMs: 40_000, counted: ['s1'] },
+    ]) {
+      const { played, send, enqueue, loaded, progress } = party()
+      enqueue('s1', 's2')
+      loaded('item1')
+      progress('item1', positionMs)
+      send(command)
+      expect(played).toEqual(counted)
+    }
+  })
+
+  it('does not count a song again when it is restarted', () => {
+    const { played, send, enqueue, loaded, progress, ended } = party()
+    enqueue('s1')
+    loaded('item1')
+    progress('item1', 40_000)
+    send({ type: 'restart' })
+    progress('item1', 0)
+    progress('item1', 40_000)
+    ended('item1')
+    expect(played).toEqual(['s1'])
+  })
+
+  it('counts a song once in a room with two screens', () => {
+    const { played, screen, enqueue, loaded, progress, ended } = party()
+    const second = screen()
+    enqueue('s1', 's2')
+    loaded('item1')
+    progress('item1', 40_000)
+    second({ type: 'progress', itemId: 'item1', positionMs: 39_000 })
+    ended('item1')
+    second({ type: 'ended', itemId: 'item1' })
+    expect(played).toEqual(['s1'])
+  })
+
+  it('counts a song of unknown length when it ends, and not before', () => {
+    const { played, send, enqueue, loaded, progress, ended } = party()
+    enqueue('s1', 's2')
+    loaded('item1', 0)
+    progress('item1', 600_000)
+    expect(played).toEqual([])
+    ended('item1')
+    expect(played).toEqual(['s1'])
+    loaded('item2', 0)
+    progress('item2', 600_000)
+    send({ type: 'skip' })
+    expect(played).toEqual(['s1'])
+  })
+
+  it('does not count a song that fails before the middle', () => {
+    const { played, send, enqueue, loaded, progress } = party()
+    enqueue('s1', 's2')
+    loaded('item1')
+    progress('item1', 10_000)
+    send({ type: 'failed', itemId: 'item1', message: 'broken' })
+    send({ type: 'failed', itemId: 'item2', message: 'broken' })
+    expect(played).toEqual([])
+  })
+
+  it('counts each turn of a song that is queued twice', () => {
+    const { played, enqueue, loaded, progress, ended } = party()
+    enqueue('s1', 's1')
+    for (const item of ['item1', 'item2']) {
+      loaded(item)
+      progress(item, 40_000)
+      ended(item)
+    }
+    expect(played).toEqual(['s1', 's1'])
+  })
+
+  /** The session as a restart may find it: song s1, 60 s long, at `positionMs`. */
+  function savedAt(positionMs: number): SessionState {
+    const before = party()
+    before.enqueue('s1')
+    before.loaded('item1')
+    return { ...before.hub.state, positionMs }
+  }
+
+  it('takes a restored song past the middle as counted', () => {
+    const { played, progress, ended } = party(savedAt(30_000))
+    progress('item1', 40_000)
+    ended('item1')
+    expect(played).toEqual([])
+  })
+
+  it('counts a restored song that had not reached the middle', () => {
+    const { played, progress } = party(savedAt(29_999))
+    expect(played).toEqual([])
+    progress('item1', 30_000)
+    expect(played).toEqual(['s1'])
   })
 })

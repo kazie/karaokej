@@ -10,6 +10,7 @@ import {
 } from '../src/shared/rooms'
 import { initialScan, initialState } from '../src/shared/session'
 import { SessionHub, type HubClient } from './hub'
+import type { PlayCounts } from './plays'
 import type { RoomStore } from './roomStore'
 import type { SongRepository } from './songs'
 
@@ -34,6 +35,8 @@ export interface RoomConnection {
 export interface RoomRegistryOptions {
   songs: SongRepository
   store: RoomStore
+  /** Where to count the songs that are played; left out, they aren't counted. */
+  plays?: PlayCounts
   now?: () => Temporal.Instant
 }
 
@@ -52,12 +55,14 @@ export class RoomRegistry {
   private readonly rooms = new Map<RoomCode, Room>()
   private readonly songs: SongRepository
   private readonly store: RoomStore
+  private readonly plays: PlayCounts | undefined
   private readonly now: () => Temporal.Instant
   private scan: ScanStatus = initialScan
 
-  constructor({ songs, store, now = () => Temporal.Now.instant() }: RoomRegistryOptions) {
+  constructor({ songs, store, plays, now = () => Temporal.Now.instant() }: RoomRegistryOptions) {
     this.songs = songs
     this.store = store
+    this.plays = plays
     this.now = now
     for (const { code, session, lastActiveAt } of store.all()) this.open(code, lastActiveAt, session)
     if (!this.rooms.has(MAIN_ROOM)) this.add(MAIN_ROOM)
@@ -131,12 +136,18 @@ export class RoomRegistry {
     this.persist(() => this.store.delete(code))
   }
 
-  /** Write to the store. If that fails (e.g. a full disk) the party goes on in memory. */
+  /** Count a play in this month of the server's time zone. */
+  private count(plays: PlayCounts, songId: string): void {
+    const month = Temporal.Now.plainDateISO().toPlainYearMonth().toString()
+    this.persist(() => plays.add(songId, month))
+  }
+
+  /** Write to the database. If that fails (e.g. a full disk) the party goes on in memory. */
   private persist(write: () => void): void {
     try {
       write()
     } catch (e) {
-      console.error('Could not save a room:', errorMessage(e))
+      console.error('Could not save to the database:', errorMessage(e))
     }
   }
 
@@ -147,10 +158,12 @@ export class RoomRegistry {
   }
 
   private open(code: RoomCode, lastActiveAt: Temporal.Instant, state: SessionState): SessionHub {
+    const { plays } = this
     const hub = new SessionHub(this.songs, {
       state,
       now: () => this.now().epochMilliseconds,
       onSave: (state) => this.persist(() => this.store.save(code, state, this.now())),
+      onPlayed: plays && ((songId) => this.count(plays, songId)),
     })
     hub.setScan(this.scan)
     this.rooms.set(code, { hub, lastActiveAt })

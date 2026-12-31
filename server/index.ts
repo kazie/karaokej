@@ -6,6 +6,7 @@ import { loadConfig, socketPathFrom } from './config'
 import { serveControl } from './control'
 import { openDb } from './db/database'
 import { Indexer } from './indexer'
+import { PlayCounts } from './plays'
 import { ROOM_CLEANUP_INTERVAL, RoomRegistry } from './rooms'
 import { RoomStore } from './roomStore'
 import { SongRepository } from './songs'
@@ -13,7 +14,8 @@ import { SongRepository } from './songs'
 const config = loadConfig()
 const db = openDb(config.dbPath)
 const songs = new SongRepository(db)
-const rooms = new RoomRegistry({ songs, store: new RoomStore(db) })
+const plays = config.playStats ? new PlayCounts(db) : undefined
+const rooms = new RoomRegistry({ songs, store: new RoomStore(db), plays })
 const indexer = new Indexer({
   db,
   songs,
