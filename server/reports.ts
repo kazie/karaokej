@@ -136,15 +136,37 @@ export interface CleanCounts {
   scans: number
 }
 
-/** How many log entries and scans are older than `before`; with `remove`, they are removed. */
+const FINISHED = 'WHERE finished_at IS NOT NULL'
+const WORKED = `${FINISHED} AND error IS NULL`
+
+/** The newest scan of those that match. `problems` reads with this, and cleaning keeps what it finds. */
+const newestScan = (column: string, which = '') =>
+  `SELECT ${column} FROM scans ${which} ORDER BY started_at DESC, id DESC LIMIT 1`
+
+/**
+ * The scans that cleaning keeps: the newest, which is also a running one; the newest that finished, as
+ * `problems` says whether it failed; and the newest that worked, as `problems` shows what it couldn't reach.
+ */
+const LATEST_SCANS = ['', FINISHED, WORKED]
+  // SQLite only takes an order and a limit in a part of a union when it is a query of its own.
+  .map((which) => `SELECT * FROM (${newestScan('id', which)})`)
+  .join(' UNION ')
+
+/**
+ * How many log entries and scans are older than `before`, the latest scans aside; with `remove`, they are
+ * removed.
+ */
 export function cleanLog(db: Database, before: Temporal.Instant | 'all', remove: boolean): CleanCounts {
   const cutoff = before === 'all' ? Number.MAX_SAFE_INTEGER : before.epochMilliseconds
-  const older = (table: string, time: string) => {
-    const where = `FROM ${table} WHERE ${time} < ?`
+  const older = (table: string, time: string, andAlso = '') => {
+    const where = `FROM ${table} WHERE ${time} < ? ${andAlso}`
     if (remove) return Number(db.prepare(`DELETE ${where}`).run(cutoff).changes)
     return (db.prepare(`SELECT count(*) AS n ${where}`).get(cutoff) as { n: number }).n
   }
-  return { entries: older('song_changes', 'at'), scans: older('scans', 'started_at') }
+  return {
+    entries: older('song_changes', 'at'),
+    scans: older('scans', 'started_at', `AND id NOT IN (${LATEST_SCANS})`),
+  }
 }
 
 export type KindCounts = Record<ScanChange, number>
@@ -221,18 +243,9 @@ export function problemsReport(db: Database, missingPeriod: Temporal.Duration): 
   const missing = db
     .prepare('SELECT path, missing_since FROM songs WHERE missing_since IS NOT NULL ORDER BY path')
     .all() as { path: string; missing_since: number }[]
-  const last = db
-    .prepare(
-      'SELECT error FROM scans WHERE finished_at IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1',
-    )
-    .get() as { error: string | null } | undefined
+  const last = db.prepare(newestScan('error', FINISHED)).get() as { error: string | null } | undefined
   // A scan that failed may not have got far enough to say what it can't reach.
-  const reached = db
-    .prepare(
-      `SELECT unreadable FROM scans WHERE finished_at IS NOT NULL AND error IS NULL
-       ORDER BY started_at DESC, id DESC LIMIT 1`,
-    )
-    .get() as { unreadable: string } | undefined
+  const reached = db.prepare(newestScan('unreadable', WORKED)).get() as { unreadable: string } | undefined
   const period = missingPeriod.total('milliseconds')
   return {
     damaged: withColumn('error', 'error'),

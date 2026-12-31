@@ -352,7 +352,7 @@ describe('log clean', () => {
       'Would remove 2 log entries and 1 scan. Add --yes to remove them.',
     ])
     expect(await lines('log', 'clean', '--all')).toEqual([
-      'Would remove 3 log entries and 2 scans. Add --yes to remove them.',
+      'Would remove 3 log entries and 1 scan. Add --yes to remove them.',
     ])
     expect(left()).toEqual({ entries: 3, scans: 2, songs: 1, rooms: 1 })
   })
@@ -365,9 +365,69 @@ describe('log clean', () => {
     expect(await logged()).toEqual(['newer.kfn'])
   })
 
-  it('removes the whole log with --all --yes', async () => {
+  it('removes all entries and the older scans with --all --yes', async () => {
+    expect(await lines('log', 'clean', '--all', '--yes')).toEqual(['Removed 3 log entries and 1 scan.'])
+    expect(left()).toEqual({ entries: 0, scans: 1, songs: 1, rooms: 1 })
+  })
+
+  it('keeps the newest scan, the newest that finished and the newest that worked', async () => {
+    db.exec('DELETE FROM scans')
+    const finished = (day: string, columns = {}) =>
+      scanRow('timer', `2025-01-${day}T00:00:00Z`, {
+        finished_at: ms(`2025-01-${day}T00:00:01Z`),
+        ...columns,
+      })
+    finished('01')
+    scanRow('timer', '2025-01-02T00:00:00Z')
+    finished('03')
+    finished('04', { error: 'No .kfn files found' })
+    scanRow('manual', '2025-01-05T00:00:00Z')
+    expect(await lines('log', 'clean', '--all')).toEqual([
+      'Would remove 3 log entries and 2 scans. Add --yes to remove them.',
+    ])
     expect(await lines('log', 'clean', '--all', '--yes')).toEqual(['Removed 3 log entries and 2 scans.'])
-    expect(left()).toEqual({ entries: 0, scans: 0, songs: 1, rooms: 1 })
+    // In the order they were added: the one that worked last, the one that failed and the one that runs.
+    expect(db.prepare('SELECT id FROM scans ORDER BY id').all()).toEqual([{ id: 3 }, { id: 4 }, { id: 5 }])
+  })
+
+  it('keeps the latest scan although it is older than --before', async () => {
+    db.exec('DELETE FROM scans')
+    scanRow('timer', '2025-01-01T00:00:00Z', { finished_at: ms('2025-01-01T00:00:01Z') })
+    expect(await lines('log', 'clean', '--before', '1y', '--yes')).toEqual([
+      'Removed 2 log entries and 0 scans.',
+    ])
+    expect(count('scans')).toBe(1)
+  })
+
+  it('has nothing to remove from an empty log', async () => {
+    db.exec('DELETE FROM scans; DELETE FROM song_changes')
+    expect(await lines('log', 'clean', '--all')).toEqual([
+      'Would remove 0 log entries and 0 scans. Add --yes to remove them.',
+    ])
+    expect(await lines('log', 'clean', '--all', '--yes')).toEqual(['Removed 0 log entries and 0 scans.'])
+  })
+
+  it('does not change what problems says, or the last scan in stats', async () => {
+    db.exec('DELETE FROM scans; DELETE FROM songs')
+    const lib = tempLibrary()
+    try {
+      const songs = new SongRepository(db)
+      const indexer = new Indexer({ db, songs, root: lib.root, missingPeriod: WEEK })
+      lib.write('A/x.kfn', kfnBytes('X'))
+      await indexer.scan()
+      lib.remove('A/x.kfn')
+      await expect(indexer.scan()).rejects.toThrow()
+      const said = async () => ({
+        problems: await lines('problems'),
+        lastScan: (await lines('stats')).find((line) => line.startsWith('Last scan:')),
+      })
+      const before = await said()
+      expect(before.problems[0]).toBe('The last scan failed:')
+      await lines('log', 'clean', '--all', '--yes')
+      expect(await said()).toEqual(before)
+    } finally {
+      lib.cleanup()
+    }
   })
 
   it.each([[[]], [['--before', '1y', '--all']], [['--before', 'yesterday']], [['--all', '--json']]])(
