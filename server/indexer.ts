@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Dir } from 'node:fs'
 import { open, opendir, realpath, stat, type FileHandle } from 'node:fs/promises'
-import { basename, join, posix, relative, sep } from 'node:path'
+import { basename, join, relative, sep } from 'node:path'
 import type { ScanStatus } from '../src/shared/protocol'
 import {
   entryData,
@@ -19,13 +19,13 @@ import { errorMessage } from '../src/shared/errors'
 import { folderOf } from '../src/shared/folders'
 import { transaction, type Database } from './db/database'
 import { initialScan } from '../src/shared/session'
+import { planScan, type KnownSong } from './scanPlan'
 import type { SongRepository, SongRow } from './songs'
 
+/** What is read first is also what the fingerprint is made of. */
 const HEADER_READ_SIZES = [64 * 1024, 1024 * 1024]
 const BATCH_SIZE = 200
 const STAT_CONCURRENCY = 16
-/** Modification time of a song that could not be read just now; never matches, so the next scan tries again. */
-const UNREAD = -1
 
 export interface FoundFile {
   /** Relative to the library root, with `/` separators. */
@@ -134,10 +134,16 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
   return results
 }
 
+/** `length` bytes, or fewer at the end of the file. A mount may give less than asked for in one read. */
 async function readAt(fh: FileHandle, position: number, length: number): Promise<Uint8Array> {
   const buf = new Uint8Array(length)
-  const { bytesRead } = await fh.read(buf, 0, length, position)
-  return buf.subarray(0, bytesRead)
+  let filled = 0
+  while (filled < length) {
+    const { bytesRead } = await fh.read(buf, filled, length - filled, position + filled)
+    if (bytesRead === 0) break
+    filled += bytesRead
+  }
+  return buf.subarray(0, filled)
 }
 
 /**
@@ -157,24 +163,28 @@ async function readUnplayable(fh: FileHandle, start: Uint8Array): Promise<string
   return format
 }
 
-async function readSong(absPath: string): Promise<{ meta: KfnMeta; unplayable: string | null }> {
-  const fh = await open(absPath, 'r')
+/** What the file of a song says. If it is damaged, that is its `error`; if it can't be read just now, this throws. */
+async function readSong(file: FoundFile) {
+  const fh = await open(file.absPath, 'r')
   try {
-    let meta: KfnMeta | undefined
+    let fingerprint = ''
+    let meta: KfnMeta | null = null
+    let error = 'KFN header is too large'
     for (const size of HEADER_READ_SIZES) {
       const start = await readAt(fh, 0, size)
+      fingerprint ||= createHash('sha1').update(`${file.size}:`).update(start).digest('hex')
       try {
         meta = parseKfnHeader(start).meta
-        return { meta, unplayable: await readUnplayable(fh, start) }
+        return { fingerprint, meta, unplayable: await readUnplayable(fh, start), error: null }
       } catch (e) {
+        if (!(e instanceof KfnParseError)) throw e
         if (e instanceof KfnTruncatedError && start.length === size) continue
-        if (!meta || !(e instanceof KfnParseError)) throw e
+        error = e.message
         break
       }
     }
-    if (!meta) throw new KfnParseError('KFN header is too large')
-    // The rest is damaged, but the song still has its title.
-    return { meta, unplayable: null }
+    // If only the rest is damaged, the song still has its title.
+    return { fingerprint, meta, unplayable: null, error: meta ? null : error }
   } finally {
     await fh.close()
   }
@@ -182,8 +192,13 @@ async function readSong(absPath: string): Promise<{ meta: KfnMeta; unplayable: s
 
 export async function indexFile(file: FoundFile, now = Date.now()): Promise<SongRow> {
   const { category, subcategory } = folderOf(file.path)
-  const fallbackTitle = basename(file.path).replace(/\.kfn$/i, '')
-  const base = {
+  const { fingerprint, meta, unplayable, error } = await readSong(file).catch((e: unknown) => ({
+    fingerprint: null,
+    meta: null,
+    unplayable: null,
+    error: errorMessage(e),
+  }))
+  return {
     id: songId(file.path),
     path: file.path,
     category,
@@ -191,27 +206,13 @@ export async function indexFile(file: FoundFile, now = Date.now()): Promise<Song
     size: file.size,
     mtime_ms: file.mtimeMs,
     indexed_at: now,
-  }
-  try {
-    const { meta, unplayable } = await readSong(file.absPath)
-    return {
-      ...base,
-      title: meta.title.trim() || fallbackTitle,
-      artist: meta.artist.trim(),
-      album: meta.album.trim(),
-      error: null,
-      unplayable,
-    }
-  } catch (e) {
-    return {
-      ...base,
-      mtime_ms: e instanceof KfnParseError ? file.mtimeMs : UNREAD,
-      title: fallbackTitle,
-      artist: '',
-      album: '',
-      error: errorMessage(e),
-      unplayable: null,
-    }
+    missing_since: null,
+    fingerprint,
+    title: meta?.title.trim() || basename(file.path).replace(/\.kfn$/i, ''),
+    artist: meta?.artist.trim() ?? '',
+    album: meta?.album.trim() ?? '',
+    error,
+    unplayable,
   }
 }
 
@@ -219,6 +220,9 @@ export interface IndexerOptions {
   db: Database
   songs: SongRepository
   root: string
+  /** How long a song whose file is gone stays, marked as missing; zero removes it at once. */
+  missingPeriod: Temporal.Duration
+  now?: () => Temporal.Instant
   onStatus?: (status: ScanStatus) => void
   /** Parallel header reads; keep modest for network mounts. */
   concurrency?: number
@@ -230,18 +234,18 @@ export interface ScanResult {
   found: number
   added: number
   updated: number
+  /** Files that were renamed or moved to another folder. */
+  moved: number
   removed: number
+  /** Songs that this scan marked as missing. */
+  missing: number
+  /** Missing songs whose file is there again. */
+  back: number
   unchanged: number
   /** Known songs that stay in the index although this scan couldn't reach them. */
   kept: number
   /** What couldn't be read, relative to the library root. Only what `kept` songs are in; sorted. */
   unreadable: string[]
-}
-
-/** The unreadable path that a song is, or is in. Whole names only: `Anime 2/x.kfn` is not in `Anime`. */
-function blockedBy(path: string, unreadable: Set<string>): string | undefined {
-  for (let p = path; p !== '.'; p = posix.dirname(p)) if (unreadable.has(p)) return p
-  return undefined
 }
 
 /** Incremental library indexer: only new or changed files are opened. */
@@ -267,15 +271,19 @@ export class Indexer {
   }
 
   private async run(): Promise<ScanResult> {
-    const { db, songs, root, concurrency = 8, batchSize = BATCH_SIZE } = this.opts
+    const {
+      db,
+      songs,
+      root,
+      missingPeriod,
+      now = () => Temporal.Now.instant(),
+      concurrency = 8,
+      batchSize = BATCH_SIZE,
+    } = this.opts
     this.update({ running: true, done: 0, total: 0, lastError: null })
     try {
-      const known = new Map(
-        (db.prepare('SELECT path, size, mtime_ms FROM songs').all() as unknown as SongRow[]).map((r) => [
-          r.path,
-          r,
-        ]),
-      )
+      const select = db.prepare('SELECT path, size, mtime_ms, fingerprint, missing_since FROM songs')
+      const known = new Map((select.all() as unknown as KnownSong[]).map((s) => [s.path, s]))
       const files: FoundFile[] = []
       const unreadable = new Set<string>()
       for await (const f of walkLibrary(root, (path) => unreadable.add(path))) {
@@ -288,56 +296,78 @@ export class Indexer {
         throw new Error(`No .kfn files found in ${root}; keeping the existing index. Is the library mounted?`)
       }
 
-      const result: ScanResult = {
-        found: files.length,
-        added: 0,
-        updated: 0,
-        removed: 0,
-        unchanged: 0,
-        kept: 0,
-        unreadable: [],
-      }
-      const changed = files.filter((f) => {
-        const row = known.get(f.path)
-        if (row && row.size === f.size && row.mtime_ms === f.mtimeMs) {
-          result.unchanged++
-          return false
-        }
-        if (row) result.updated++
-        else result.added++
-        return true
-      })
-      let done = result.unchanged
+      const plan = planScan(known, files, unreadable)
+      let done = files.length - plan.read.length
       this.update({ done })
 
       const upsert = db.prepare(`
-        INSERT INTO songs (id, path, category, subcategory, title, artist, album, size, mtime_ms, indexed_at, error, unplayable)
-        VALUES (:id, :path, :category, :subcategory, :title, :artist, :album, :size, :mtime_ms, :indexed_at, :error, :unplayable)
+        INSERT INTO songs (id, path, category, subcategory, title, artist, album, size, mtime_ms, indexed_at, error, unplayable, missing_since, fingerprint)
+        VALUES (:id, :path, :category, :subcategory, :title, :artist, :album, :size, :mtime_ms, :indexed_at, :error, :unplayable, :missing_since, :fingerprint)
         ON CONFLICT (path) DO UPDATE SET
           category = excluded.category, subcategory = excluded.subcategory,
           title = excluded.title, artist = excluded.artist,
           album = excluded.album, size = excluded.size, mtime_ms = excluded.mtime_ms,
           indexed_at = excluded.indexed_at, error = excluded.error,
-          unplayable = excluded.unplayable`)
+          unplayable = excluded.unplayable, missing_since = excluded.missing_since,
+          fingerprint = excluded.fingerprint`)
+      const remove = db.prepare('DELETE FROM songs WHERE path = ?')
+      const mark = db.prepare('UPDATE songs SET missing_since = ? WHERE path = ?')
+      const result: ScanResult = {
+        found: files.length,
+        added: 0,
+        updated: 0,
+        moved: 0,
+        removed: 0,
+        missing: 0,
+        back: plan.back.length,
+        unchanged: plan.unchanged,
+        kept: plan.kept,
+        unreadable: plan.unreadable,
+      }
+      // Their files are there, whatever the reading below finds out about them.
+      transaction(db, () => plan.back.forEach((path) => mark.run(null, path)))
+
       // Read headers in parallel one chunk at a time, then write each chunk in a single transaction.
-      for (let i = 0; i < changed.length; i += batchSize) {
-        const rows = await mapLimit(changed.slice(i, i + batchSize), concurrency, (f) => indexFile(f))
-        // What is known about a song is better than nothing.
-        const read = rows.filter((r) => r.mtime_ms !== UNREAD || !known.has(r.path))
-        transaction(db, () => read.forEach((r) => upsert.run({ ...r })))
+      for (let i = 0; i < plan.read.length; i += batchSize) {
+        const rows = await mapLimit(plan.read.slice(i, i + batchSize), concurrency, (f) => indexFile(f))
+        transaction(db, () => {
+          for (const row of rows) {
+            const old = known.get(row.path)
+            plan.contents.add(row.fingerprint)
+            // Only a file that holds something new for its path can be a song from elsewhere.
+            const isNew = row.fingerprint !== null && row.fingerprint !== old?.fingerprint
+            const from = isNew ? plan.gone.get(row.fingerprint)?.pop() : undefined
+            if (from) {
+              remove.run(from.path)
+              result.moved++
+            } else if (!old) result.added++
+            else if (old.missing_since === null) result.updated++
+            else result.back++
+            // What is known about a song is better than nothing.
+            if (row.fingerprint === null && old) mark.run(null, row.path)
+            else upsert.run({ ...row })
+          }
+        })
         done += rows.length
         this.update({ done, songCount: songs.count() })
       }
 
-      const present = new Set(files.map((f) => f.path))
-      const missing = [...known.keys()].filter((p) => !present.has(p))
-      const blockers = missing.map((p) => blockedBy(p, unreadable))
-      const gone = missing.filter((_, i) => blockers[i] === undefined)
-      result.kept = missing.length - gone.length
-      result.unreadable = [...new Set(blockers.filter((b) => b !== undefined))].sort()
-      const remove = db.prepare('DELETE FROM songs WHERE path = ?')
-      transaction(db, () => gone.forEach((p) => remove.run(p)))
-      result.removed = gone.length
+      // Plain numbers: any period can be compared, however long.
+      const time = now().epochMilliseconds
+      const period = missingPeriod.total('milliseconds')
+      transaction(db, () => {
+        for (const song of [...plan.gone.values()].flat()) {
+          // A copy of the song is there, so nothing is missing.
+          const copied = song.fingerprint !== null && plan.contents.has(song.fingerprint)
+          if (copied || time - (song.missing_since ?? time) >= period) {
+            remove.run(song.path)
+            result.removed++
+          } else if (song.missing_since === null) {
+            mark.run(time, song.path)
+            result.missing++
+          }
+        }
+      })
 
       this.update({ running: false, done, songCount: songs.count(), lastFinishedAt: Date.now() })
       return result

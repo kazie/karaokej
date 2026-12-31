@@ -182,6 +182,8 @@ export class SessionHub {
     if (command.type === 'enqueue') {
       const row = this.songs.byId(command.songId)
       if (!row) throw new CommandError('Song not found')
+      // A phone can still show a list from before the scan that found this.
+      if (row.missing_since !== null) throw new CommandError('The file of that song is missing')
       const singer = command.singer?.trim().slice(0, MAX_SINGER_LENGTH) || undefined
       this.dispatch({
         type: 'enqueue',

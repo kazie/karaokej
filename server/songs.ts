@@ -14,8 +14,12 @@ export interface SongRow {
   mtime_ms: number
   indexed_at: number
   error: string | null
+  /** Hash of the start of the file; with `size`, equal for copies of a file. Null until the file has been read. */
+  fingerprint: string | null
   /** See `Song.unplayable`. */
   unplayable: string | null
+  /** When a scan first found that the file is gone, as epoch milliseconds; null while it is there. */
+  missing_since: number | null
 }
 
 export interface SearchOptions {
@@ -40,6 +44,7 @@ export function toSong(row: SongRow): Song {
     subcategory: row.subcategory,
     path: row.path,
     unplayable: row.unplayable ?? undefined,
+    missing: row.missing_since === null ? undefined : true,
   }
 }
 

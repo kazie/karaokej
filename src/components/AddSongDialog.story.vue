@@ -40,6 +40,14 @@ function add(singer: string): void {
         <AddSongDialog :song="state.selected" @close="state.selected = null" />
       </div>
     </Variant>
+    <Variant title="A song whose file is missing">
+      <div class="phone">
+        <button type="button" class="btn-primary" @click="state.selected = { ...song, missing: true }">
+          Tap a song
+        </button>
+        <AddSongDialog :song="state.selected" @close="state.selected = null" />
+      </div>
+    </Variant>
   </Story>
 </template>
 

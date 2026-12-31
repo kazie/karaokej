@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { migrate, openDb, schemaVersion } from '../../server/db/database'
@@ -6,7 +7,16 @@ import { MIGRATIONS } from '../../server/db/migrations'
 import { Indexer, songId } from '../../server/indexer'
 import { RoomStore } from '../../server/roomStore'
 import { SongRepository } from '../../server/songs'
-import { AVI, kfnBytes, tempLibrary } from './helpers'
+import { AVI, kfnBytes, tempLibrary, WEEK } from './helpers'
+
+/** A row as a scan wrote it before migration 6, with the size and time of the file at `file`. */
+function insertIndexed(db: DatabaseSync, path: string, file: string) {
+  const { size, mtimeMs } = statSync(file)
+  db.prepare(
+    `INSERT INTO songs (id, path, category, title, artist, album, size, mtime_ms, indexed_at)
+     VALUES (?, ?, '', ?, '', '', ?, ?, 1)`,
+  ).run(songId(path), path, path, size, Math.trunc(mtimeMs))
+}
 
 describe('migrations', () => {
   it('migrates an empty database to the latest version', () => {
@@ -48,19 +58,36 @@ describe('migrations', () => {
   it('has the next scan find unplayable music in songs indexed before migration 5', async () => {
     const lib = tempLibrary()
     try {
-      const { size, mtimeMs } = statSync(lib.write('old.kfn', kfnBytes('Old', '', '', AVI)))
+      const file = lib.write('old.kfn', kfnBytes('Old', '', '', AVI))
       const db = new DatabaseSync(':memory:')
       migrate(db, MIGRATIONS.slice(0, 4))
-      db.prepare(
-        `INSERT INTO songs (id, path, category, title, artist, album, size, mtime_ms, indexed_at)
-         VALUES (?, 'old.kfn', '', 'Old', '', '', ?, ?, 1)`,
-      ).run(songId('old.kfn'), size, Math.trunc(mtimeMs))
+      insertIndexed(db, 'old.kfn', file)
       migrate(db)
       const songs = new SongRepository(db)
-      const scan = () => new Indexer({ db, songs, root: lib.root }).scan()
+      const scan = () => new Indexer({ db, songs, root: lib.root, missingPeriod: WEEK }).scan()
       expect(await scan()).toMatchObject({ added: 0, updated: 1 })
       expect(songs.byId(songId('old.kfn'))).toMatchObject({ title: 'Old', unplayable: 'AVI' })
       expect(await scan()).toMatchObject({ updated: 0, unchanged: 1 })
+    } finally {
+      lib.cleanup()
+    }
+  })
+
+  it('has the next scan read songs from before migration 6, so that renames are recognised', async () => {
+    const lib = tempLibrary()
+    try {
+      const db = new DatabaseSync(':memory:')
+      migrate(db, MIGRATIONS.slice(0, 5))
+      insertIndexed(db, 'old.kfn', lib.write('old.kfn', kfnBytes('Old')))
+      // Renamed before the first scan after the upgrade: there is nothing to know it by.
+      lib.write('after.kfn', kfnBytes('Renamed'))
+      insertIndexed(db, 'before.kfn', join(lib.root, 'after.kfn'))
+      migrate(db)
+      const songs = new SongRepository(db)
+      const scan = () => new Indexer({ db, songs, root: lib.root, missingPeriod: WEEK }).scan()
+      expect(await scan()).toMatchObject({ added: 1, updated: 1, moved: 0, missing: 1 })
+      lib.move('old.kfn', 'new.kfn')
+      expect(await scan()).toMatchObject({ added: 0, moved: 1, missing: 0 })
     } finally {
       lib.cleanup()
     }

@@ -15,6 +15,8 @@ export interface Song {
   path: string
   /** The format of its music, e.g. `WMA`, if browsers can't play that. */
   unplayable?: string
+  /** Its file is gone from the library; the song is removed if it doesn't come back. */
+  missing?: boolean
 }
 
 export interface QueueItem {

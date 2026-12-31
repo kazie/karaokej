@@ -41,11 +41,12 @@ onBeforeUnmount(() => observer?.disconnect())
       <button
         type="button"
         class="song"
-        :class="{ unplayable: song.unplayable }"
+        :class="{ unavailable: song.missing || song.unplayable }"
         @click="emit('select', song)"
       >
         <span class="title">{{ song.title }}</span>
-        <span v-if="song.unplayable" class="mark">Can’t be played</span>
+        <span v-if="song.missing" class="mark">File is missing</span>
+        <span v-else-if="song.unplayable" class="mark">Can’t be played</span>
         <span class="meta">{{ songDetails(song) }}</span>
       </button>
     </li>
@@ -88,7 +89,7 @@ onBeforeUnmount(() => observer?.disconnect())
   font-weight: 600;
 }
 
-.unplayable .title {
+.unavailable .title {
   color: var(--muted);
 }
 

@@ -12,7 +12,13 @@ const config = loadConfig()
 const db = openDb(config.dbPath)
 const songs = new SongRepository(db)
 const rooms = new RoomRegistry({ songs, store: new RoomStore(db) })
-const indexer = new Indexer({ db, songs, root: config.libraryRoot, onStatus: (s) => rooms.setScan(s) })
+const indexer = new Indexer({
+  db,
+  songs,
+  root: config.libraryRoot,
+  missingPeriod: config.missingPeriod,
+  onStatus: (s) => rooms.setScan(s),
+})
 
 const app = createApp({ ...config, db, songs, indexer, rooms })
 
@@ -47,7 +53,8 @@ function rescan() {
   indexer.scan().then(
     (r) => {
       console.log(
-        `Library indexed: ${r.found} files (${r.added} new, ${r.updated} changed, ${r.removed} removed)`,
+        `Library indexed: ${r.found} files (${r.added} new, ${r.updated} changed, ${r.moved} moved, ` +
+          `${r.back} back). Songs: ${r.missing} newly missing, ${r.removed} removed`,
       )
       if (r.kept > 0)
         console.warn(`Kept ${r.kept} songs this scan couldn't reach. Unreadable: ${r.unreadable.join(', ')}`)
