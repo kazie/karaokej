@@ -20,6 +20,7 @@ import { folderOf } from '../src/shared/folders'
 import { AuditLog, COUNTED_AS, type ScanStarter } from './auditLog'
 import { transaction, type Database } from './db/database'
 import { initialScan } from '../src/shared/session'
+import { PlayCounts } from './plays'
 import { planScan } from './scanPlan'
 import type { SongRepository, SongRow } from './songs'
 
@@ -263,9 +264,12 @@ export class Indexer {
   private running: Promise<ScanResult> | null = null
   status: ScanStatus
   private readonly log: AuditLog
+  private readonly plays: PlayCounts
 
   constructor(private readonly opts: IndexerOptions) {
     this.log = new AuditLog(opts.db)
+    // Also with counting off: earlier counts move with their song.
+    this.plays = new PlayCounts(opts.db)
     this.status = { ...initialScan, songCount: opts.songs.count() }
   }
 
@@ -351,7 +355,10 @@ export class Indexer {
       const write = (changes: SongChange[]) => {
         const kinds = transaction(db, () =>
           changes.map(([before, after]) => {
-            if (before && before.path !== after?.path) remove.run(before.path)
+            if (before && before.path !== after?.path) {
+              remove.run(before.path)
+              if (after) this.plays.move(before.id, after.id)
+            }
             if (after) upsert.run({ ...after })
             return this.log.record(before, after, startedAt)
           }),

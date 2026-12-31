@@ -33,14 +33,15 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 | Variable                  | Default            | Purpose                                                                                                                                                                                         |
 | ------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `KARAOKEJ_LIBRARY`        | (required)         | Folder containing `.kfn` files. Subfolders are fine, and the top-level folder becomes the category.                                                                                             |
-| `KARAOKEJ_DB`             | `data/karaokej.db` | SQLite database with the song index, its history and the rooms. Deleting it loses all rooms, queues and the history of the library; the index is rebuilt from the library.                      |
+| `KARAOKEJ_DB`             | `data/karaokej.db` | SQLite database with the song index, its history, the rooms with their queues, and the play counts. Deleting it loses all of that but the index, which is rebuilt from the library.             |
 | `PORT`                    | `3000`             | HTTP port.                                                                                                                                                                                      |
 | `HOST`                    | all interfaces     | Listen address.                                                                                                                                                                                 |
 | `KARAOKEJ_PUBLIC_URL`     | screen's address   | URL phones should open, used for the QR code. When not set, the QR code uses the address the screen was opened on.                                                                              |
 | `KARAOKEJ_RESCAN_MINUTES` | `0`                | Re-index periodically. `0` means only at startup and with the `rescan` command.                                                                                                                 |
 | `KARAOKEJ_MISSING_DAYS`   | `7`                | Days that a song whose file is gone stays in the list, marked as missing. `0` removes it at once.                                                                                               |
+| `KARAOKEJ_PLAY_STATS`     | `on`               | `off` stops counting how often songs are played (see [Play counts](#play-counts)). Only `on` and `off` are allowed.                                                                             |
 | `KARAOKEJ_PASSWORD`       | (none)             | Site password, needed to create rooms and to use the main room. Guests only need a room code. Without it, anyone who can reach the server can do both, and can search and download the library. |
-| `TZ`                      | (system's)         | Time zone of the times that the `karaokej` command prints, such as `Europe/Stockholm`. A container's clock is in UTC, and an unknown name also gives UTC.                                       |
+| `TZ`                      | (system's)         | Time zone of the times that the `karaokej` command prints and of the month a play counts in, such as `Europe/Stockholm`. A container's clock is in UTC, and an unknown name also gives UTC.     |
 
 ## Using it
 
@@ -59,6 +60,18 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 - **Version:** the bottom of the start page, and of ⚙ on a remote, shows when Karaokej was built and from which commit.
 - **Remote:** search by title, artist or album. Accents are ignored, so "pokemon" finds "Pokémon". Tap a song to queue it, and use the **Queue** tab to reorder. The bar at the bottom controls playback. Remote phones can sleep freely: the queue lives on the server and plays on the screen, and a phone reconnects by itself when woken.
 
+## Play counts
+
+Karaokej counts how often each song is played, so that songs can later be sorted by how popular they are. It doesn't show the counts anywhere yet.
+
+For each song and month it stores one number, such as "this song, December 2026, 4 plays". The database table `song_plays` has three columns: the id of the song (made from the path of its file), the month and the number of plays. The counts hold no singer, room, device, date or time, and Karaokej doesn't send them anywhere. There is one limit to that: if there was only one party in a month, that month's counts show what was sung there, but not by whom.
+
+- Each turn in the queue counts once, also if the song is restarted or the room has several screens. It counts when the song has reached half its length, also by jumping forward. A song of unknown length counts when it ends.
+- A song that is skipped or fails before that doesn't count.
+- A song that is only renamed or moved keeps its counts. A file that you also change, or that you copy first and delete after the library has seen both, starts at zero. The counts of a removed file stay, so a file that comes back at the same path still has them.
+
+To turn counting off, set `KARAOKEJ_PLAY_STATS=off` and restart the server. Nothing is counted then, and earlier counts stay.
+
 ## Deploy with Podman and systemd (user service)
 
 ```sh
@@ -72,7 +85,7 @@ loginctl enable-linger "$USER"   # start at boot without logging in
 journalctl --user -u karaokej -f
 ```
 
-The service restarts the container if it crashes. It also restarts it if `/api/health` fails 3 times in a row, which happens when the database or the library mount becomes unavailable. To update, rebuild the image with the same `podman build` command and run `systemctl --user restart karaokej`. If you installed the service before `KARAOKEJ_MISSING_DAYS` or `TZ` existed, first copy the new `karaokej.service` as above and run `systemctl --user daemon-reload`. Otherwise those settings never reach the app.
+The service restarts the container if it crashes. It also restarts it if `/api/health` fails 3 times in a row, which happens when the database or the library mount becomes unavailable. To update, rebuild the image with the same `podman build` command and run `systemctl --user restart karaokej`. If you installed the service before `KARAOKEJ_MISSING_DAYS`, `KARAOKEJ_PLAY_STATS` or `TZ` existed, first copy the new `karaokej.service` as above and run `systemctl --user daemon-reload`. Otherwise those settings never reach the app.
 
 Notes:
 

@@ -30,6 +30,7 @@ ExecStart=/usr/bin/podman run --rm --name karaokej \
   --env KARAOKEJ_PUBLIC_URL \
   --env KARAOKEJ_RESCAN_MINUTES \
   --env KARAOKEJ_MISSING_DAYS \
+  --env KARAOKEJ_PLAY_STATS \
   --env KARAOKEJ_PASSWORD \
   --env TZ \
   --health-cmd "node -e \"fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\"" \

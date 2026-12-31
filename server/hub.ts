@@ -113,6 +113,8 @@ export interface SessionHubOptions {
   state?: SessionState
   /** Called when something worth keeping across restarts has changed. */
   onSave?: (state: SessionState) => void
+  /** Called once for each turn in the queue whose song has reached its middle, or has ended. */
+  onPlayed?: (songId: string) => void
   newId?: () => string
   now?: () => number
 }
@@ -122,15 +124,17 @@ export class SessionHub {
   state: SessionState
   private readonly clients = new Set<HubClient>()
   private readonly onSave: SessionHubOptions['onSave']
+  private readonly onPlayed: SessionHubOptions['onPlayed']
   private readonly newId: () => string
   private readonly now: () => number
   private breakTimer: NodeJS.Timeout | undefined
 
   constructor(
     private readonly songs: SongRepository,
-    { state = initialState(), onSave, newId = randomUUID, now = Date.now }: SessionHubOptions = {},
+    { state = initialState(), onSave, onPlayed, newId = randomUUID, now = Date.now }: SessionHubOptions = {},
   ) {
     this.onSave = onSave
+    this.onPlayed = onPlayed
     this.newId = newId
     this.now = now
     this.state = state
@@ -210,6 +214,9 @@ export class SessionHub {
     const previous = this.state
     this.state = next
     if (needsSaving(previous, next)) this.onSave?.(next)
+    // Sung: the current song reaches its middle, or ends before it was seen to.
+    const { current, halfway } = previous
+    if (current && !halfway && (next.halfway || action.type === 'ended')) this.onPlayed?.(current.song.id)
     if (next.breakEndsAt !== previous.breakEndsAt) this.scheduleBreakEnd()
     if (!this.clients.size) return
     // Serialize once for all clients.

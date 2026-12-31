@@ -4,10 +4,11 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, type Database } from '../../server/db/database'
 import { Indexer, songId, type IndexerOptions } from '../../server/indexer'
+import { PlayCounts } from '../../server/plays'
 import { parseSearch, SongRepository } from '../../server/songs'
 import { buildKfn } from '../../src/kfn/buildKfn'
 import { KfnEntryType } from '../../src/kfn/parseKfn'
-import { AVI, kfnBytes, MP3, tempLibrary, isRoot, WEEK } from './helpers'
+import { AVI, kfnBytes, MP3, storedPlays, tempLibrary, isRoot, WEEK } from './helpers'
 
 let lib: ReturnType<typeof tempLibrary>
 let db: Database
@@ -466,6 +467,36 @@ describe('Indexer, songs whose file is gone', () => {
     expect(listed()).not.toHaveProperty(['Jul/Snow v2.kfn'])
     expect(songs.byId(songId('Jul/Snow.kfn'))?.title).toBe('Snow, remastered')
     expect(songs.count()).toBe(6)
+  })
+
+  it('keeps the plays of a renamed file', async () => {
+    await scan()
+    new PlayCounts(db).add(songId(KVALL), '2026-01')
+    lib.move(KVALL, 'Jul/Kväll.kfn')
+    await scan()
+    expect(storedPlays(db)).toEqual([{ song_id: songId('Jul/Kväll.kfn'), month: '2026-01', plays: 1 }])
+  })
+
+  it('adds up the plays of a song and of the file that it is renamed onto', async () => {
+    await scan()
+    const counts = new PlayCounts(db)
+    counts.add(songId(KVALL), '2026-01')
+    counts.add(songId(POKEMON), '2026-01')
+    counts.add(songId(POKEMON), '2025-12')
+    lib.move(KVALL, POKEMON)
+    await scan()
+    expect(storedPlays(db)).toEqual([
+      { song_id: songId(POKEMON), month: '2025-12', plays: 1 },
+      { song_id: songId(POKEMON), month: '2026-01', plays: 2 },
+    ])
+  })
+
+  it('keeps the plays of a removed song, for when its file comes back', async () => {
+    await scan()
+    new PlayCounts(db).add(songId(KVALL), '2026-01')
+    lib.remove(KVALL)
+    expect(await indexer(atOnce).scan()).toMatchObject({ removed: 1 })
+    expect(storedPlays(db)).toEqual([{ song_id: songId(KVALL), month: '2026-01', plays: 1 }])
   })
 
   it('finds a missing song that turns up in another place at a later scan', async () => {

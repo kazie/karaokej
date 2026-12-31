@@ -12,6 +12,8 @@ export interface Config {
   /** How long a song whose file is gone stays, marked as missing, before a scan removes it. */
   missingPeriod: Temporal.Duration
   staticDir: string
+  /** Whether to count how often songs are played. */
+  playStats: boolean
   password: string | undefined
 }
 
@@ -36,6 +38,15 @@ export function missingPeriodFrom(env: NodeJS.ProcessEnv): Temporal.Duration {
   return Temporal.Duration.from({ milliseconds })
 }
 
+/** On when unset or empty. */
+function playStatsFrom(env: NodeJS.ProcessEnv): boolean {
+  const text = env.KARAOKEJ_PLAY_STATS
+  if (!text || text === 'on') return true
+  if (text === 'off') return false
+  // Someone who writes "false" must not think that counting is off.
+  throw new Error(`KARAOKEJ_PLAY_STATS must be "on" or "off", not "${text}"`)
+}
+
 /** Where the database is. */
 export const dbPathFrom = (env: NodeJS.ProcessEnv): string => resolve(env.KARAOKEJ_DB ?? 'data/karaokej.db')
 
@@ -56,6 +67,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rescanInterval: minutes(env.KARAOKEJ_RESCAN_MINUTES),
     missingPeriod: missingPeriodFrom(env),
     staticDir: resolve(env.KARAOKEJ_STATIC_DIR ?? join(here, '..', 'dist')),
+    playStats: playStatsFrom(env),
     password: env.KARAOKEJ_PASSWORD || undefined,
   }
 }

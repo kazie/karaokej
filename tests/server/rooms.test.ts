@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Database } from '../../server/db/database'
+import { PlayCounts } from '../../server/plays'
 import { MAX_ROOMS, RoomRegistry } from '../../server/rooms'
 import { RoomStore } from '../../server/roomStore'
 import { SongRepository } from '../../server/songs'
@@ -7,7 +8,7 @@ import type { ServerMessage, SessionState } from '../../src/shared/protocol'
 import { MAIN_ROOM, parseRoomCode, type RoomCode } from '../../src/shared/rooms'
 import { initialScan } from '../../src/shared/session'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings'
-import { dbWithSongs } from './helpers'
+import { dbWithSongs, storedPlays } from './helpers'
 
 const START = Temporal.Instant.fromEpochMilliseconds(0)
 const hoursLater = (hours: number) => START.add({ hours })
@@ -16,8 +17,8 @@ let db: Database
 let now: Temporal.Instant
 
 /** A registry over the same database: calling it again is a server restart. */
-const startServer = () =>
-  new RoomRegistry({ songs: new SongRepository(db), store: new RoomStore(db), now: () => now })
+const startServer = (plays?: PlayCounts) =>
+  new RoomRegistry({ songs: new SongRepository(db), store: new RoomStore(db), now: () => now, plays })
 
 function join(registry: RoomRegistry, room: RoomCode) {
   const states: SessionState[] = []
@@ -176,5 +177,96 @@ describe('RoomRegistry', () => {
     } finally {
       log.mockRestore()
     }
+  })
+})
+
+describe('RoomRegistry, counting plays', () => {
+  const startCounting = () => startServer(new PlayCounts(db))
+
+  /** A new room with a screen that is playing s1, 60 s long; s2 waits. */
+  function startSong(registry: RoomRegistry) {
+    const room = registry.create()!
+    const screen = join(registry, room)
+    screen.send({ type: 'hello', role: 'screen' })
+    for (const songId of ['s1', 's2']) screen.send({ type: 'enqueue', songId })
+    const itemId = screen.state().current!.id
+    screen.send({ type: 'loaded', itemId, durationMs: 60_000 })
+    return { room, screen, itemId }
+  }
+
+  /** The same room after a restart, with its screen back. */
+  function restart(room: RoomCode) {
+    const screen = join(startCounting(), room)
+    screen.send({ type: 'hello', role: 'screen' })
+    return screen
+  }
+
+  it('counts a played song in the current month', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 15) })
+    try {
+      const { screen, itemId } = startSong(startCounting())
+      screen.send({ type: 'progress', itemId, positionMs: 40_000 })
+      expect(storedPlays(db)).toEqual([{ song_id: 's1', month: '2026-12', plays: 1 }])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('writes nothing with counting off, and leaves earlier counts', () => {
+    db.exec("INSERT INTO song_plays VALUES ('s1', '2026-01', 3)")
+    const { screen, itemId } = startSong(startServer())
+    screen.send({ type: 'progress', itemId, positionMs: 40_000 })
+    screen.send({ type: 'ended', itemId })
+    expect(screen.state().current?.song.title).toBe('Two')
+    expect(storedPlays(db)).toEqual([{ song_id: 's1', month: '2026-01', plays: 3 }])
+  })
+
+  it('plays on when a play cannot be written', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { screen, itemId } = startSong(startCounting())
+      db.exec('DROP TABLE song_plays') // from here on, counting fails
+      screen.send({ type: 'progress', itemId, positionMs: 40_000 })
+      expect(screen.state()).toMatchObject({ status: 'playing', positionMs: 40_000 })
+      screen.send({ type: 'ended', itemId })
+      expect(screen.state().current?.song.title).toBe('Two')
+      expect(log).toHaveBeenCalledOnce()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('counts a song once when the server restarts while it plays on', () => {
+    const { room, screen, itemId } = startSong(startCounting())
+    // The only report past the middle before the restart.
+    screen.send({ type: 'progress', itemId, positionMs: 30_000 })
+
+    const after = restart(room)
+    after.send({ type: 'progress', itemId, positionMs: 45_000 })
+    after.send({ type: 'ended', itemId })
+    expect(storedPlays(db)).toMatchObject([{ song_id: 's1', plays: 1 }])
+  })
+
+  it('counts a song once when it is restarted, the room is saved, and the server restarts', () => {
+    const { room, screen, itemId } = startSong(startCounting())
+    screen.send({ type: 'progress', itemId, positionMs: 40_000 })
+    screen.send({ type: 'restart' })
+    screen.send({ type: 'progress', itemId, positionMs: 1_000 })
+    // Saves the room, with the song near its start.
+    screen.send({ type: 'enqueue', songId: 's1' })
+
+    const after = restart(room)
+    after.send({ type: 'progress', itemId, positionMs: 45_000 })
+    expect(storedPlays(db)).toMatchObject([{ song_id: 's1', plays: 1 }])
+  })
+
+  it('counts a song that reaches the middle after a restart', () => {
+    const { room, screen, itemId } = startSong(startCounting())
+    screen.send({ type: 'progress', itemId, positionMs: 10_000 })
+
+    const after = restart(room)
+    expect(storedPlays(db)).toEqual([])
+    after.send({ type: 'progress', itemId, positionMs: 45_000 })
+    expect(storedPlays(db)).toMatchObject([{ song_id: 's1', plays: 1 }])
   })
 })

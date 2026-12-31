@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createApp, type AppDeps } from '../../server/app'
 import { runCommand, type CommandContext } from '../../server/commands'
-import { openDb } from '../../server/db/database'
+import { openDb, type Database } from '../../server/db/database'
 import { Indexer } from '../../server/indexer'
 import { RoomRegistry } from '../../server/rooms'
 import { RoomStore } from '../../server/roomStore'
@@ -88,6 +88,10 @@ export function dbWithSongs() {
   ).run()
   return db
 }
+
+/** All that is stored about plays. */
+export const storedPlays = (db: Database) =>
+  db.prepare('SELECT * FROM song_plays ORDER BY song_id, month').all()
 
 /** An indexed in-memory app over `root`, as server/index.ts wires it. */
 export async function createTestApp(root: string, overrides: Partial<AppDeps> = {}) {
