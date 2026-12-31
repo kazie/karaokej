@@ -140,6 +140,8 @@ export interface SessionState {
   status: PlaybackStatus
   positionMs: number
   durationMs: number
+  /** Whether the current song has reached half its length, at any time since it started. */
+  halfway: boolean
   /** The latest playback request for the screen device (restart, seek, skip). */
   request: PlaybackRequest | null
   /** Current song's playback speed; resets to 1 for each song. */

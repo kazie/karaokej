@@ -247,6 +247,19 @@ describe('RoomRegistry, counting plays', () => {
     expect(storedPlays(db)).toMatchObject([{ song_id: 's1', plays: 1 }])
   })
 
+  it('counts a song once when it is restarted, the room is saved, and the server restarts', () => {
+    const { room, screen, itemId } = startSong(startCounting())
+    screen.send({ type: 'progress', itemId, positionMs: 40_000 })
+    screen.send({ type: 'restart' })
+    screen.send({ type: 'progress', itemId, positionMs: 1_000 })
+    // Saves the room, with the song near its start.
+    screen.send({ type: 'enqueue', songId: 's1' })
+
+    const after = restart(room)
+    after.send({ type: 'progress', itemId, positionMs: 45_000 })
+    expect(storedPlays(db)).toMatchObject([{ song_id: 's1', plays: 1 }])
+  })
+
   it('counts a song that reaches the middle after a restart', () => {
     const { room, screen, itemId } = startSong(startCounting())
     screen.send({ type: 'progress', itemId, positionMs: 10_000 })

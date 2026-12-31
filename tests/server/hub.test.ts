@@ -25,23 +25,6 @@ beforeEach(() => {
   ctx = setup()
 })
 
-describe('with nothing counting plays', () => {
-  it("doesn't save the room for passing the middle of a song", () => {
-    const onSave = vi.fn()
-    const { hub, client } = setup({ onSave })
-    const { c } = client()
-    const send = (command: object) => hub.handle(c, JSON.stringify(command))
-    send({ type: 'hello', role: 'screen' })
-    send({ type: 'enqueue', songId: 's1' })
-    send({ type: 'loaded', itemId: 'item1', durationMs: 60_000 })
-    onSave.mockClear()
-
-    send({ type: 'progress', itemId: 'item1', positionMs: 40_000 })
-
-    expect(onSave).not.toHaveBeenCalled()
-  })
-})
-
 describe('parseCommand', () => {
   it('validates messages', () => {
     expect(parseCommand('{"type":"move","itemId":"a","toIndex":2}')).toEqual({
@@ -344,7 +327,8 @@ describe('SessionHub, counting plays', () => {
     const before = party()
     before.enqueue('s1')
     before.loaded('item1')
-    return { ...before.hub.state, positionMs }
+    before.progress('item1', positionMs)
+    return before.hub.state
   }
 
   it('takes a restored song past the middle as counted', () => {

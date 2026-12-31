@@ -4,7 +4,6 @@ import {
   SCREEN_COMMANDS,
   type ClientCommand,
   type ClientRole,
-  type QueueItem,
   type ScanStatus,
   type ServerMessage,
   type SessionState,
@@ -109,10 +108,6 @@ export function parseCommand(raw: string): ClientCommand {
   }
 }
 
-/** The current item, if it is past its middle. */
-const itemPastMiddle = ({ current, positionMs, durationMs }: SessionState): QueueItem | null =>
-  durationMs > 0 && positionMs >= durationMs / 2 ? current : null
-
 export interface SessionHubOptions {
   /** The session to continue, e.g. from before a restart. */
   state?: SessionState
@@ -130,8 +125,6 @@ export class SessionHub {
   private readonly clients = new Set<HubClient>()
   private readonly onSave: SessionHubOptions['onSave']
   private readonly onPlayed: SessionHubOptions['onPlayed']
-  /** The queue item last reported as played. An item that has left the current place never returns to it. */
-  private playedId: string | null
   private readonly newId: () => string
   private readonly now: () => number
   private breakTimer: NodeJS.Timeout | undefined
@@ -142,8 +135,6 @@ export class SessionHub {
   ) {
     this.onSave = onSave
     this.onPlayed = onPlayed
-    // Restored past the middle: it was reported before the restart.
-    this.playedId = itemPastMiddle(state)?.id ?? null
     this.newId = newId
     this.now = now
     this.state = state
@@ -222,13 +213,10 @@ export class SessionHub {
     if (next === this.state) return
     const previous = this.state
     this.state = next
-    // With nothing counting, there is nothing to tell and no reason to save for it.
-    const item = this.onPlayed && (action.type === 'ended' ? previous.current : itemPastMiddle(next))
-    const played = item && item.id !== this.playedId ? item : null
-    if (played) this.playedId = played.id
-    // Saved also when played: a restart must find the position past the middle, or it would report the item again.
-    if (played || needsSaving(previous, next)) this.onSave?.(next)
-    if (played) this.onPlayed?.(played.song.id)
+    if (needsSaving(previous, next)) this.onSave?.(next)
+    // Sung: the current song reaches its middle, or ends before it was seen to.
+    const { current, halfway } = previous
+    if (current && !halfway && (next.halfway || action.type === 'ended')) this.onPlayed?.(current.song.id)
     if (next.breakEndsAt !== previous.breakEndsAt) this.scheduleBreakEnd()
     if (!this.clients.size) return
     // Serialize once for all clients.

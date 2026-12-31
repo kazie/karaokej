@@ -36,6 +36,7 @@ export function initialState(settings: SessionSettings = DEFAULT_SETTINGS): Sess
     status: 'idle',
     positionMs: 0,
     durationMs: 0,
+    halfway: false,
     request: null,
     playbackRate: 1,
     skippable: false,
@@ -55,6 +56,7 @@ function start(state: SessionState, item: QueueItem | null, queue: QueueItem[]):
     status: item ? 'loading' : 'idle',
     positionMs: 0,
     durationMs: 0,
+    halfway: false,
     playbackRate: 1,
     skippable: false,
     breakEndsAt: null,
@@ -180,10 +182,12 @@ export function reduce(state: SessionState, action: SessionAction, now: number):
     case 'loaded':
       if (!isCurrent(state, action.itemId) || state.status !== 'loading') return state
       return { ...state, status: 'playing', durationMs: action.durationMs }
-    case 'progress':
-      return isCurrent(state, action.itemId)
-        ? { ...state, positionMs: action.positionMs, skippable: action.skippable === true }
-        : state
+    case 'progress': {
+      if (!isCurrent(state, action.itemId)) return state
+      const { positionMs, skippable = false } = action
+      const halfway = state.halfway || (state.durationMs > 0 && positionMs >= state.durationMs / 2)
+      return { ...state, positionMs, skippable, halfway }
+    }
     case 'ended':
       return isCurrent(state, action.itemId) ? takeBreak(state, now) : state
     case 'breakOver':
