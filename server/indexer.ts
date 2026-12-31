@@ -31,6 +31,8 @@ import type { SongRepository, SongRow } from './songs'
 const HEADER_READ_SIZES = [64 * 1024, 1024 * 1024]
 const BATCH_SIZE = 200
 const STAT_CONCURRENCY = 16
+/** How many unreadable paths a failed scan names: its error also goes to screens and phones. */
+const NAMED_PATHS = 5
 
 export interface FoundFile {
   /** Relative to the library root, with `/` separators. */
@@ -233,6 +235,20 @@ export async function indexFile(file: FoundFile, now = Date.now()): Promise<Omit
   }
 }
 
+/** How a scan ended. */
+export type ScanOutcome = { result: ScanResult } | { error: unknown }
+
+/** Why a scan that found no file fails, although songs are known. */
+function nothingFound(root: string, unreadable: string[]): string {
+  if (!unreadable.length) {
+    // Most likely an unmounted network share showing its empty mount point.
+    return `No .kfn files found in ${root}; keeping the existing index. Is the library mounted?`
+  }
+  const more = unreadable.length - NAMED_PATHS
+  const named = unreadable.slice(0, NAMED_PATHS).join(', ') + (more > 0 ? ` and ${more} more` : '')
+  return `No .kfn files could be read in ${root}; keeping the existing index. Couldn't read: ${named}`
+}
+
 export interface IndexerOptions {
   db: Database
   songs: SongRepository
@@ -243,6 +259,8 @@ export interface IndexerOptions {
   onStatus?: (status: ScanStatus) => void
   /** Songs whose files were renamed or moved, by their old id; called once their new rows are in. */
   onMoved?: (songs: ReadonlyMap<string, SongRow>) => void
+  /** Called once for each scan, however many wait for it. */
+  onFinished?: (outcome: ScanOutcome) => void
   /** Parallel header reads; keep modest for network mounts. */
   concurrency?: number
   /** Rows written per transaction. */
@@ -292,9 +310,21 @@ export class Indexer {
 
   /** Start a scan, or join the one already running, whoever started that. */
   scan(startedBy: ScanStarter = 'manual'): Promise<ScanResult> {
-    this.running ??= this.run(startedBy).finally(() => {
-      this.running = null
-    })
+    const { onFinished } = this.opts
+    this.running ??= this.run(startedBy)
+      .then(
+        (result) => {
+          onFinished?.({ result })
+          return result
+        },
+        (error: unknown) => {
+          onFinished?.({ error })
+          throw error
+        },
+      )
+      .finally(() => {
+        this.running = null
+      })
     return this.running
   }
 
@@ -336,16 +366,14 @@ export class Indexer {
         if (files.length % 100 === 0) this.update({ total: files.length })
       }
       this.update({ total: files.length })
-      if (files.length === 0 && known.size > 0) {
-        // Most likely an unmounted network share showing its empty mount point.
-        throw new Error(`No .kfn files found in ${root}; keeping the existing index. Is the library mounted?`)
-      }
 
       const plan = planScan(known, files, unreadable)
       result.found = files.length
       result.unchanged = plan.unchanged
       result.kept = plan.kept
       result.unreadable = plan.unreadable
+      // After the plan, which says what couldn't be read, and before anything is changed.
+      if (files.length === 0 && known.size > 0) throw new Error(nothingFound(root, plan.unreadable))
       let done = files.length - plan.read.length
       this.update({ done })
 

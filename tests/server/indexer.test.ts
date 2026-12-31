@@ -108,6 +108,9 @@ const longKfn = (title: string) =>
 
 const itAsUser = it.skipIf(isRoot)
 
+const scans = () => db.prepare('SELECT * FROM scans ORDER BY id').all()
+const lastScan = () => scans().at(-1)!
+
 describe('Indexer', () => {
   it('indexes .kfn files with metadata, categories and fallbacks', async () => {
     const result = await indexer().scan()
@@ -350,7 +353,63 @@ describe('Indexer', () => {
     expect(songs.count()).toBe(5)
     expect(songs.search().songs.filter((s) => s.missing)).toEqual([])
     expect(ix.status).toMatchObject({ running: false, songCount: 5 })
-    expect(ix.status.lastError).toMatch(/Is the library mounted/)
+    expect(ix.status.lastError).toBe(
+      `No .kfn files found in ${lib.root}; keeping the existing index. Is the library mounted?`,
+    )
+  })
+
+  itAsUser('names the folders when no file can be read, and keeps every song', async () => {
+    lib.remove('root.kfn')
+    await indexer().scan()
+    const known = rows()
+    const scanning = withMode(join(lib.root, 'Anime'), 0o000, () => scanWithMode('Övrigt', 0o000))
+    await expect(scanning).rejects.toThrow(
+      `No .kfn files could be read in ${lib.root}; keeping the existing index. Couldn't read: Anime, Övrigt`,
+    )
+    expect(rows()).toEqual(known)
+    expect(lastScan()).toMatchObject({
+      kept: 4,
+      unreadable: '["Anime","Övrigt"]',
+    })
+  })
+
+  itAsUser.each([
+    { folders: 5, named: 'F1, F2, F3, F4, F5' },
+    { folders: 7, named: 'F1, F2, F3, F4, F5 and 2 more' },
+  ])('names at most 5 of $folders unreadable folders', async ({ folders, named }) => {
+    const own = tempLibrary()
+    const closed = Array.from({ length: folders }, (_, i) => join(own.root, `F${i + 1}`))
+    try {
+      for (let i = 1; i <= folders; i++) own.write(`F${i}/x.kfn`, kfnBytes(`Song ${i}`))
+      const ix = indexer({ root: own.root })
+      await ix.scan()
+      for (const folder of closed) chmodSync(folder, 0o000)
+      await expect(ix.scan()).rejects.toThrow(new RegExp(`Couldn't read: ${named}$`))
+    } finally {
+      for (const folder of closed) chmodSync(folder, 0o755)
+      own.cleanup()
+    }
+  })
+
+  itAsUser('does not name an unreadable folder that had no songs', async () => {
+    await indexer().scan()
+    lib.write('lost+found/hidden.kfn', kfnBytes('Hidden'))
+    for (const { path } of songs.search().songs) lib.remove(path)
+    await expect(scanWithMode('lost+found', 0o000)).rejects.toThrow(/Is the library mounted\?$/)
+  })
+
+  it('says how a scan went once, however many wait for it', async () => {
+    const finished = vi.fn()
+    const ix = indexer({ onFinished: finished })
+    const [first, second] = await Promise.all([ix.scan(), ix.scan()])
+    expect(second).toBe(first)
+    expect(finished).toHaveBeenCalledExactlyOnceWith({ result: first })
+
+    const failed = vi.fn()
+    const failing = indexer({ root: join(lib.root, 'nowhere'), onFinished: failed })
+    const waiting = [failing.scan(), failing.scan()]
+    for (const one of waiting) await expect(one).rejects.toThrow(/ENOENT/)
+    expect(failed).toHaveBeenCalledExactlyOnceWith({ error: expect.objectContaining({ code: 'ENOENT' }) })
   })
 
   it('indexes a brand-new empty library without complaint', async () => {
@@ -796,8 +855,6 @@ describe('Indexer, the log', () => {
     await scan(options)
     return entries().slice(before)
   }
-  const scans = () => db.prepare('SELECT * FROM scans ORDER BY id').all()
-  const lastScan = () => scans().at(-1)!
   const addedAt = (path: string) => songs.byId(songId(path))?.added_at
 
   const kvall = (title = 'Kväll') => kfnBytes(title, 'Någon')
