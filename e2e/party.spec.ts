@@ -13,6 +13,8 @@ async function queueSongs(phone: Page, ...songs: string[]) {
   }
 }
 
+const pressStart = (screen: Page) => screen.getByRole('button', { name: 'Start windowed' }).click()
+
 /** A room with a screen, and a phone that has queued `song`. `errors` collects both pages' errors. */
 async function startParty(browser: Browser, song = 'Demo Song', prepare?: (screen: Page) => Promise<void>) {
   const screen = await (await browser.newContext()).newPage()
@@ -26,7 +28,7 @@ async function startParty(browser: Browser, song = 'Demo Song', prepare?: (scree
   await screen.waitForURL('/r/*')
   const room = screen.url()
   await screen.getByRole('link', { name: 'The karaoke screen' }).click()
-  await screen.getByRole('button', { name: 'Start windowed' }).click()
+  await pressStart(screen)
 
   await phone.goto(room)
   await phone.getByRole('link', { name: 'A remote' }).click()
@@ -239,7 +241,7 @@ test('a screen that is reloaded while the library is away says why it does not p
 
   await screen.route('**/api/songs/*/file', (route) => route.fulfill({ status: 503 }))
   await screen.reload()
-  await screen.getByRole('button', { name: 'Start windowed' }).click()
+  await pressStart(screen)
   await expect(screen.getByText(LIBRARY_WAIT_MESSAGE)).toBeVisible()
 
   expect(errors).toEqual([])
@@ -320,6 +322,96 @@ test('a song that browsers cannot play says why, and the next one starts', async
   await expect(phone.getByRole('region', { name: 'Now playing' })).toContainText('Duet Demo')
   await expect(phone.getByText('Could not play “Old Format Demo”')).toContainText(why)
 
+  expect(errors).toEqual([])
+})
+
+/** Where the screen's music is, in seconds; -1 while it has none. */
+const musicAt = (screen: Page) => screen.evaluate(() => document.querySelector('audio')?.currentTime ?? -1)
+
+/**
+ * A party in the middle of its 30 second song.
+ *
+ * If a reload test fails because the song started from zero: this was seen once, on 2027-01-01, in two tests
+ * of the same run (`--repeat-each 5`, 4 workers). The reloaded screen read 0.03 s, and the paused one stayed
+ * at 0. Over 300 later test runs, some with 8 workers, didn't show it again, so the cause was never proved.
+ * The guess: the test reloaded within milliseconds of the jump below, before the server had heard the new
+ * position, and the new screen got one from the song's first seconds. Waiting for the phone is against that.
+ * If it happens anyway, record the states the server sends (the phone's WebSocket frames), and log `status`
+ * and `positionMs` where `ScreenView.vue` sets `startMs`.
+ */
+async function startMidSong(browser: Browser) {
+  const party = await startParty(browser)
+  await expect.poll(() => musicAt(party.screen)).toBeGreaterThan(0)
+  await party.phone.getByRole('button', { name: 'Forward 10 seconds' }).click()
+  await expect.poll(() => musicAt(party.screen)).toBeGreaterThan(10)
+  const playing = party.phone.getByRole('region', { name: 'Now playing' })
+  // Not until the server has the new position, which is what a reloaded screen is given.
+  await expect(playing).toContainText(/0:1\d \//)
+  return { ...party, playing }
+}
+
+test('a reloaded screen goes on with the song, a few seconds earlier', async ({ browser }) => {
+  const { screen, playing, errors } = await startMidSong(browser)
+  const before = await musicAt(screen)
+  await screen.reload()
+  await pressStart(screen)
+  // The first position it has: a song that starts over would get to the old one too, in time.
+  await expect.poll(() => musicAt(screen)).toBeGreaterThan(0)
+  const resumed = await musicAt(screen)
+  // The server's position can be a second old, and the screen goes 3 seconds back from it.
+  expect(resumed).toBeGreaterThan(before - 4.5)
+  expect(resumed).toBeLessThan(before)
+  await expect(playing).toContainText(/0:(0[7-9]|1\d) \//)
+  expect(errors).toEqual([])
+})
+
+test('a paused song stays paused at its place when the screen is reloaded', async ({ browser }) => {
+  const { screen, phone, playing, errors } = await startMidSong(browser)
+  await phone.getByRole('button', { name: 'Pause' }).click()
+  await expect(screen.getByText('Paused')).toBeVisible()
+  const before = await musicAt(screen)
+  await screen.reload()
+  await pressStart(screen)
+  await expect.poll(() => musicAt(screen)).toBeGreaterThan(0)
+  await screen.waitForTimeout(500)
+  const resumed = await musicAt(screen)
+  expect(resumed).toBeCloseTo(before - 3, 0)
+  await expect(screen.getByText('Paused')).toBeVisible()
+  await expect(playing).toContainText(/0:(0[7-9]|1\d) \//)
+
+  await phone.getByRole('button', { name: 'Resume' }).click()
+  await expect.poll(() => musicAt(screen)).toBeGreaterThan(resumed + 1)
+  expect(errors).toEqual([])
+})
+
+test('Restart goes to the beginning after a reload, and so does the next song', async ({ browser }) => {
+  const { screen, phone, playing, errors } = await startMidSong(browser)
+  await queueSongs(phone, 'Duet Demo')
+  await screen.reload()
+  await pressStart(screen)
+  await expect.poll(() => musicAt(screen)).toBeGreaterThan(4)
+  await phone.getByRole('button', { name: 'Restart' }).click()
+  await expect.poll(() => musicAt(screen)).toBeLessThan(3)
+
+  await phone.getByRole('button', { name: 'Skip', exact: true }).click()
+  await expect(playing).toContainText('Duet Demo')
+  await expect.poll(() => musicAt(screen)).toBeGreaterThan(0)
+  expect(await musicAt(screen)).toBeLessThan(3)
+  expect(errors).toEqual([])
+})
+
+test('Restart is not lost while a reloaded screen is still getting the song', async ({ browser }) => {
+  const { screen, phone, playing, errors } = await startMidSong(browser)
+  await screen.reload()
+  let held: Route | undefined
+  await screen.route('**/api/songs/*/file', (route) => void (held = route), { times: 1 })
+  await pressStart(screen)
+  await expect.poll(() => held).toBeDefined()
+  await phone.getByRole('button', { name: 'Restart' }).click()
+  await expect(playing).toContainText(/0:0[0-2] \//)
+  await held!.continue()
+  await expect.poll(() => musicAt(screen)).toBeGreaterThan(0)
+  expect(await musicAt(screen)).toBeLessThan(3)
   expect(errors).toEqual([])
 })
 

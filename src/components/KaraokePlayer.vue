@@ -25,6 +25,8 @@ import { errorMessage, isAbortError } from '../shared/errors'
 const props = withDefaults(
   defineProps<{
     song: KaraokeSong
+    /** Where in the song to start (ms). Applied once, when the music has loaded. */
+    startMs?: number
     /** Controlled playback: the player follows this flag. */
     paused?: boolean
     /** Playback request from the session (restart, seek, skip); each `seq` is applied once. */
@@ -50,6 +52,7 @@ const props = withDefaults(
     controls?: boolean
   }>(),
   {
+    startMs: 0,
     paused: false,
     request: null,
     playbackRate: 1,
@@ -170,6 +173,8 @@ function play(): void {
 }
 
 function onLoaded(): void {
+  // Only now is the length known, which `seekTo` stays within.
+  if (props.startMs) seekTo(props.startMs)
   if (!props.paused) play()
 }
 

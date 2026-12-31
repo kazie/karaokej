@@ -128,6 +128,11 @@ describe('playback controls', () => {
     expect(reduce(initialState(), { type: 'seekBy', deltaMs: 1 }).request).toBeNull()
   })
 
+  it('is at the beginning as soon as Restart is asked for, also before a screen has done it', () => {
+    const at = reduce(playing(), { type: 'progress', itemId: 'a', positionMs: 5000 })
+    expect(reduce(at, { type: 'restart' }).positionMs).toBe(0)
+  })
+
   it('ignores seek, restart and skip while the song is still loading', () => {
     const loading = run({ type: 'enqueue', item: item('a') })
     expect(loading.status).toBe('loading')

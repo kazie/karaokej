@@ -174,8 +174,11 @@ export function reduce(state: SessionState, action: SessionAction, now: number):
     case 'resume':
       if (state.status === 'break') return advance(state)
       return state.status === 'paused' ? { ...state, status: 'playing' } : state
-    case 'restart':
-      return request(state, { kind: 'restart' })
+    case 'restart': {
+      const asked = request(state, { kind: 'restart' })
+      // At once: a screen that has yet to load the song starts at this position, and skips the request.
+      return asked === state ? state : { ...asked, positionMs: 0 }
+    }
     case 'seekBy':
       return request(state, {
         kind: 'seekBy',
