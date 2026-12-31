@@ -128,4 +128,7 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (song_id, month)
   ) WITHOUT ROWID;
   `,
+  /* 9: files that were only partly copied are found; no file has this time, so the next scan reads them all */ `
+  UPDATE songs SET mtime_ms = -1;
+  `,
 ]

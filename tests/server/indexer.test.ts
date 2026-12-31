@@ -7,7 +7,7 @@ import { Indexer, songId, type IndexerOptions } from '../../server/indexer'
 import { PlayCounts } from '../../server/plays'
 import { parseSearch, SongRepository, type SongRow } from '../../server/songs'
 import { buildKfn } from '../../src/kfn/buildKfn'
-import { KfnEntryType } from '../../src/kfn/parseKfn'
+import { CUT_IN_LIST, KfnEntryType, parseKfnDirectory } from '../../src/kfn/parseKfn'
 import { AVI, kfnBytes, MP3, storedPlays, tempLibrary, isRoot, WEEK, withMode } from './helpers'
 
 let lib: ReturnType<typeof tempLibrary>
@@ -671,16 +671,125 @@ describe('Indexer, songs whose file is gone', () => {
   })
 })
 
+/** The log of changes to songs. */
+const entries = () =>
+  db
+    .prepare('SELECT kind, path, details FROM song_changes ORDER BY id')
+    .all()
+    .map(({ kind, path, details }) => ({
+      kind: kind as string,
+      path: path as string,
+      details: details === null ? null : (JSON.parse(details as string) as unknown),
+    }))
+
+describe('Indexer, files that were only partly copied', () => {
+  const PATH = 'Jul/copy.kfn'
+  const music = (start: Uint8Array) => {
+    const data = new Uint8Array(300_000)
+    data.set(start)
+    return data
+  }
+  const whole = (start = MP3) => kfnBytes('Copy', 'Santa', '', music(start))
+  const cut = (start = MP3) => whole(start).subarray(0, 100_000)
+  const INCOMPLETE = /^The file is incomplete: 100\.0 kB of 300\.\d kB$/
+  const scanned = async () => {
+    await indexer().scan()
+    return songs.byId(songId(PATH))!
+  }
+  const log = () => entries().filter((e) => e.path === PATH)
+
+  it('adds a new one with its title and the error, and calls it fixed once it is all there', async () => {
+    put(PATH, cut(), OLD)
+    expect(await scanned()).toMatchObject({
+      title: 'Copy',
+      artist: 'Santa',
+      error: expect.stringMatching(INCOMPLETE),
+    })
+    expect(log()).toEqual([
+      { kind: 'added', path: PATH, details: { error: [null, expect.stringMatching(INCOMPLETE)] } },
+    ])
+
+    put(PATH, whole(), NEW)
+    expect(await scanned()).toMatchObject({ title: 'Copy', error: null })
+    expect(log().at(-1)).toEqual({
+      kind: 'fixed',
+      path: PATH,
+      details: expect.objectContaining({ error: [expect.stringMatching(INCOMPLETE), null] }),
+    })
+    expect(log()).toHaveLength(2)
+  })
+
+  it('calls a known file that loses its end broken', async () => {
+    put(PATH, whole(), OLD)
+    expect(await scanned()).toMatchObject({ error: null })
+    put(PATH, cut(), NEW)
+    expect(await scanned()).toMatchObject({ title: 'Copy', error: expect.stringMatching(INCOMPLETE) })
+    expect(log().at(-1)).toEqual({
+      kind: 'broken',
+      path: PATH,
+      details: expect.objectContaining({ error: [null, expect.stringMatching(INCOMPLETE)] }),
+    })
+  })
+
+  it('keeps both the format of the music and the error', async () => {
+    put(PATH, cut(AVI), OLD)
+    expect(await scanned()).toMatchObject({ unplayable: 'AVI', error: expect.stringMatching(INCOMPLETE) })
+  })
+
+  it('keeps the error when too little is there to tell the format', async () => {
+    const key = new TextEncoder().encode('0123456789abcdef')
+    const bytes = buildKfn({
+      header: { TITL: 'Copy' },
+      key,
+      entries: [{ name: 'a.mp3', type: KfnEntryType.Music, data: new Uint8Array(64), encrypt: true }],
+    })
+    // Not a whole number of encrypted blocks, so reading the music fails.
+    put(PATH, bytes.subarray(0, -5), OLD)
+    expect(await scanned()).toMatchObject({
+      title: 'Copy',
+      unplayable: null,
+      error: expect.stringMatching(/^The file is incomplete: /),
+    })
+  })
+
+  it.each([
+    {
+      where: 'list of contents',
+      length: (b: Uint8Array) => parseKfnDirectory(b).dataStart - 1,
+      title: 'Copy',
+    },
+    { where: 'header', length: () => 12, title: 'copy' },
+  ])('finds one that ends in its $where', async ({ length, title }) => {
+    const bytes = kfnBytes('Copy')
+    put(PATH, bytes.subarray(0, length(bytes)), OLD)
+    expect(await scanned()).toMatchObject({ title, error: CUT_IN_LIST })
+  })
+
+  // Both reads of the start of the file are full then.
+  it.each([64 * 1024, 1024 * 1024])(
+    'finds one of %d bytes that ends in its list of contents',
+    async (size) => {
+      const name = 'x'.repeat(size)
+      const bytes = buildKfn({
+        header: { TITL: 'Copy' },
+        entries: [{ name, type: KfnEntryType.Image, data: new Uint8Array(4) }],
+      })
+      put(PATH, bytes.subarray(0, size), OLD)
+      expect(await scanned()).toMatchObject({ error: CUT_IN_LIST })
+    },
+  )
+
+  it('does not call a file incomplete for a list of contents longer than what a scan reads', async () => {
+    const bytes = buildKfn({
+      header: { TITL: 'Copy' },
+      entries: [{ name: 'x'.repeat(1024 * 1024), type: KfnEntryType.Image, data: new Uint8Array(4) }],
+    })
+    put(PATH, bytes, OLD)
+    expect(await scanned()).toMatchObject({ title: 'Copy', error: null })
+  })
+})
+
 describe('Indexer, the log', () => {
-  const entries = () =>
-    db
-      .prepare('SELECT kind, path, details FROM song_changes ORDER BY id')
-      .all()
-      .map(({ kind, path, details }) => ({
-        kind: kind as string,
-        path: path as string,
-        details: details === null ? null : (JSON.parse(details as string) as unknown),
-      }))
   /** What a scan adds to the log. */
   async function logOf(options?: Partial<IndexerOptions>) {
     const before = entries().length

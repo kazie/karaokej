@@ -183,6 +183,8 @@ Music that browsers can't play (1):
 
 It also lists files that can't be read just now, and what the last scan couldn't reach. If the last scan failed, it says so first.
 
+A file that was only partly copied is listed as damaged, with how much of it there is, such as `The file is incomplete: 100.0 kB of 300.5 kB`. A scan finds this; once the copy is complete, the next scan takes the song off the list. The first scan after you upgrade from a version without this check reads every file again.
+
 Every command takes `--help`, and all but `log clean` take `--json`, which prints the same data with times in UTC. The exit code is 0 when it worked, 1 when it failed and 2 for a wrong command or option.
 
 ## Development

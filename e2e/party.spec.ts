@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { devices, expect, test, type Browser, type Page } from '@playwright/test'
 import { songId } from '../server/indexer'
 import { makeDemoKfn } from '../src/demo/demoSong'
+import { LIBRARY_WAIT_MESSAGE } from '../src/format'
 import type { SongPage } from '../src/shared/protocol'
 
 async function queueSongs(phone: Page, ...songs: string[]) {
@@ -217,9 +218,8 @@ test('a song waits while the library cannot be reached, and the queue stays', as
   const files = '**/api/songs/*/file'
   await screen.route(files, (route) => route.fulfill({ status: 503 }))
   await phone.getByRole('button', { name: 'Skip' }).click()
-  const why = 'The song library can’t be reached. The song starts when it is back.'
-  await expect(screen.getByText(why)).toBeVisible()
-  await expect(playing.getByText(why)).toBeInViewport({ ratio: 1 })
+  await expect(screen.getByText(LIBRARY_WAIT_MESSAGE)).toBeVisible()
+  await expect(playing.getByText(LIBRARY_WAIT_MESSAGE)).toBeInViewport({ ratio: 1 })
   await expect(playing).toContainText('Duet Demo')
   await expect(phone.getByRole('tab', { name: 'Queue' })).toContainText('1')
 
@@ -227,7 +227,7 @@ test('a song waits while the library cannot be reached, and the queue stays', as
   await expect(screen.locator('.line', { hasText: 'Singer one sings the first verse' })).toBeAttached({
     timeout: 15_000,
   })
-  await expect(phone.getByText(why)).toHaveCount(0)
+  await expect(phone.getByText(LIBRARY_WAIT_MESSAGE)).toHaveCount(0)
   await expect(phone.getByRole('tab', { name: 'Queue' })).toContainText('1')
 
   expect(errors).toEqual([])
@@ -240,7 +240,7 @@ test('a screen that is reloaded while the library is away says why it does not p
   await screen.route('**/api/songs/*/file', (route) => route.fulfill({ status: 503 }))
   await screen.reload()
   await screen.getByRole('button', { name: 'Start windowed' }).click()
-  await expect(screen.getByText('The song library can’t be reached.')).toBeVisible()
+  await expect(screen.getByText(LIBRARY_WAIT_MESSAGE)).toBeVisible()
 
   expect(errors).toEqual([])
 })
@@ -260,7 +260,7 @@ test('a song that moves while it loads is downloaded from its new place', async 
       return route.request().url().includes(demo) ? route.fulfill({ status: 503 }) : route.continue()
     })
   })
-  await expect(screen.getByText('The song library can’t be reached.')).toBeVisible()
+  await expect(screen.getByText(LIBRARY_WAIT_MESSAGE)).toBeVisible()
 
   ids = [demo, duet]
   await queueSongs(phone, 'Flying Demo') // any change makes the server send the state

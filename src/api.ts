@@ -80,8 +80,8 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   }).finally(() => over.abort())
 }
 
-/** What can answer while the server is being restarted: nothing, or a proxy in front of it. */
-const isAway = (status: number | null) => status === null || status === 502 || status === 504
+/** What a proxy in front of the server answers while the server is being restarted. */
+const isFromProxy = (status: number) => status === 502 || status === 504
 
 export interface FetchSongOptions {
   /** The waits between attempts. While waiting for the library, the last one repeats. */
@@ -109,7 +109,7 @@ export async function fetchSongFile(
         headers: fromRoom(room),
       })
       // Only the server's own answer says whether the library is still out of reach; a proxy's doesn't.
-      if (!isAway(res.status)) waiting = res.status === 503
+      if (!isFromProxy(res.status)) waiting = res.status === 503
       if (!res.ok) throw new HttpError(res.status, `Could not load song (${res.status})`)
       return await res.arrayBuffer()
     } catch (e) {

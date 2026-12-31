@@ -168,6 +168,27 @@ describe('migrations', () => {
     },
   )
 
+  it('has the next scan read every song from before migration 9, and logs only the incomplete ones', async () => {
+    const lib = tempLibrary()
+    try {
+      const db = new DatabaseSync(':memory:')
+      migrate(db, MIGRATIONS.slice(0, 8))
+      const bytes = kfnBytes('cut.kfn')
+      insertIndexed(db, 'cut.kfn', lib.write('cut.kfn', bytes.subarray(0, -1)))
+      insertIndexed(db, 'whole.kfn', lib.write('whole.kfn', kfnBytes('whole.kfn')))
+      migrate(db)
+      const songs = new SongRepository(db)
+      const scan = () => new Indexer({ db, songs, root: lib.root, missingPeriod: WEEK }).scan()
+      expect(await scan()).toMatchObject({ added: 0, updated: 1, unchanged: 1 })
+      expect(db.prepare('SELECT kind, path FROM song_changes').all()).toEqual([
+        { kind: 'broken', path: 'cut.kfn' },
+      ])
+      expect(await scan()).toMatchObject({ updated: 0, unchanged: 2 })
+    } finally {
+      lib.cleanup()
+    }
+  })
+
   it('applies only pending migrations', () => {
     const db = new DatabaseSync(':memory:')
     const steps = ['CREATE TABLE a (x)', 'CREATE TABLE b (x)']
