@@ -3,15 +3,20 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Song } from '../shared/protocol'
 import { songDetails } from '../format'
 
-const props = defineProps<{ songs: Song[]; loading?: boolean; hasMore?: boolean }>()
-const emit = defineEmits<{ select: [song: Song]; loadMore: [] }>()
+const props = defineProps<{ songs: Song[]; loading?: boolean; hasMore?: boolean; failed?: boolean }>()
+const emit = defineEmits<{ select: [song: Song]; loadMore: []; retry: [] }>()
 
 const sentinel = ref<HTMLElement>()
 let observer: IntersectionObserver | undefined
 
+/** After a failure only the user, or a new connection, asks again: the end stays on screen. */
+function askForMore(): void {
+  if (!props.failed) emit('loadMore')
+}
+
 onMounted(() => {
   observer = new IntersectionObserver((entries) => {
-    if (entries.some((e) => e.isIntersecting)) emit('loadMore')
+    if (entries.some((e) => e.isIntersecting)) askForMore()
   })
   if (sentinel.value) observer.observe(sentinel.value)
 })
@@ -28,7 +33,7 @@ function atEnd(): boolean {
 watch(
   () => props.loading,
   (loading) => {
-    if (!loading && props.hasMore && atEnd()) emit('loadMore')
+    if (!loading && props.hasMore && atEnd()) askForMore()
   },
   { flush: 'post' },
 )
@@ -53,6 +58,10 @@ onBeforeUnmount(() => observer?.disconnect())
   </ul>
   <div ref="sentinel" class="sentinel" aria-hidden="true" />
   <p v-if="loading" class="status">Loading…</p>
+  <div v-else-if="failed" class="status">
+    <p role="status">Could not load more songs.</p>
+    <button type="button" class="btn-secondary" @click="emit('retry')">Try again</button>
+  </div>
   <p v-else-if="!songs.length" class="status">No songs found.</p>
   <p v-else-if="!hasMore" class="status end">That's all.</p>
 </template>
@@ -114,5 +123,9 @@ onBeforeUnmount(() => observer?.disconnect())
 
 .end {
   font-size: 0.85em;
+}
+
+.status button {
+  color: var(--text);
 }
 </style>

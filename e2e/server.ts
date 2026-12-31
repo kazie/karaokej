@@ -12,6 +12,11 @@ library.write('flying.kfn', makeFlyingDemoKfn())
 library.write('old.kfn', kfnBytes('Old Format Demo', '', '', AVI))
 // One test damages and repairs this one. Only its title matters here.
 library.write('repair.kfn', kfnBytes('Repair Demo'))
+// Enough songs for the list on a phone to have a second page. Their artist sorts them after the others.
+for (let i = 1; i <= 60; i++) {
+  const number = String(i).padStart(2, '0')
+  library.write(`filler-${number}.kfn`, kfnBytes(`Filler ${number}`, 'Zz Filler'))
+}
 
 process.env.KARAOKEJ_LIBRARY = library.root
 process.env.KARAOKEJ_DB = join(library.root, 'karaokej.db')

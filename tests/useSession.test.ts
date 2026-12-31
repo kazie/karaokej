@@ -239,6 +239,16 @@ describe('useSession', () => {
     expect(FakeSocket.all.length).toBe(before + 1)
   })
 
+  it('counts the connections, also one that replaces a socket that looked fine', () => {
+    const s = start('remote')
+    expect(s.connections.value).toBe(0)
+    latest().open()
+    win.dispatchEvent(new Event('online'))
+    latest().open()
+    expect(s.connected.value).toBe(true)
+    expect(s.connections.value).toBe(2)
+  })
+
   it('closes and stops reconnecting when disposed', () => {
     start('remote')
     const ws = latest()
