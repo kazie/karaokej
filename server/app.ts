@@ -5,7 +5,6 @@ import { Readable } from 'node:stream'
 import { upgradeWebSocket } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
-import { bearerAuth } from 'hono/bearer-auth'
 import { bodyLimit } from 'hono/body-limit'
 import type { NewRoom, NewRoomRequest, ServerInfo } from '../src/shared/protocol'
 import { WS_PATH } from '../src/shared/protocol'
@@ -20,19 +19,15 @@ import {
 import { parseSettings } from '../src/shared/settings'
 import { HostAccess } from './access'
 import type { Database } from './db/database'
-import type { Indexer } from './indexer'
 import type { RoomConnection, RoomRegistry } from './rooms'
 import type { SongRepository } from './songs'
 
 export interface AppDeps {
   db: Database
   songs: SongRepository
-  indexer: Indexer
   rooms: RoomRegistry
   libraryRoot: string
   publicUrl: string | null
-  /** Required by `POST /api/library/rescan`; the endpoint doesn't exist without it. */
-  adminToken?: string
   /** Needed to create rooms and use the main room; without one, anyone can. */
   password?: string
   staticDir?: string
@@ -50,7 +45,7 @@ async function hasEntries(dir: string): Promise<boolean> {
 }
 
 export function createApp(deps: AppDeps): Hono {
-  const { db, songs, indexer, rooms, libraryRoot, adminToken } = deps
+  const { db, songs, rooms, libraryRoot } = deps
   const app = new Hono()
   const access = new HostAccess(deps.password)
   const smallBody = bodyLimit({ maxSize: 10 * 1024 })
@@ -124,15 +119,6 @@ export function createApp(deps: AppDeps): Hono {
       },
     })
   })
-
-  if (adminToken) {
-    app.post('/api/library/rescan', bearerAuth({ token: adminToken }), (c) => {
-      indexer.scan().catch(() => {
-        /* failure is recorded in indexer.status */
-      })
-      return c.json(indexer.status, 202)
-    })
-  }
 
   app.post('/api/login', smallBody, async (c) => {
     const body = await c.req.json<{ password?: unknown } | null>().catch(() => null)

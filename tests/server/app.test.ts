@@ -23,7 +23,6 @@ beforeAll(async () => {
   ;({ app } = await createTestApp(lib.root, {
     publicUrl: 'http://karaoke.local',
     staticDir,
-    adminToken: 'secret',
   }))
 })
 
@@ -131,16 +130,8 @@ describe('REST API', () => {
     }
   })
 
-  it('starts a rescan only with the admin token', async () => {
-    const rescan = (headers = {}) => app.request('/api/library/rescan', { method: 'POST', headers })
-    expect((await rescan()).status).toBe(401)
-    expect((await rescan({ Authorization: 'Bearer wrong' })).status).toBe(401)
-    expect((await rescan({ Authorization: 'Bearer secret' })).status).toBe(202)
-  })
-
-  it('has no rescan endpoint when no admin token is configured', async () => {
-    const { app: open } = await createTestApp(lib.root)
-    expect((await open.request('/api/library/rescan', { method: 'POST' })).status).toBe(404)
+  it('cannot be asked to rescan the library', async () => {
+    expect((await app.request('/api/library/rescan', { method: 'POST' })).status).toBe(404)
   })
 
   it('starts a room with the given settings, ignoring invalid ones', async () => {

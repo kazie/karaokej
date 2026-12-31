@@ -12,7 +12,6 @@ export interface Config {
   /** How long a song whose file is gone stays, marked as missing, before a scan removes it. */
   missingPeriod: Temporal.Duration
   staticDir: string
-  adminToken: string | undefined
   password: string | undefined
 }
 
@@ -40,6 +39,9 @@ export function missingPeriodFrom(env: NodeJS.ProcessEnv): Temporal.Duration {
 /** Where the database is. */
 export const dbPathFrom = (env: NodeJS.ProcessEnv): string => resolve(env.KARAOKEJ_DB ?? 'data/karaokej.db')
 
+/** The socket that the `karaokej` command reaches the running server through: next to the database. */
+export const socketPathFrom = (dbPath: string): string => `${dbPath}.sock`
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const library = env.KARAOKEJ_LIBRARY
   if (!library) throw new Error('KARAOKEJ_LIBRARY must point at the folder containing your .kfn files')
@@ -54,7 +56,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rescanInterval: minutes(env.KARAOKEJ_RESCAN_MINUTES),
     missingPeriod: missingPeriodFrom(env),
     staticDir: resolve(env.KARAOKEJ_STATIC_DIR ?? join(here, '..', 'dist')),
-    adminToken: env.KARAOKEJ_ADMIN_TOKEN || undefined,
     password: env.KARAOKEJ_PASSWORD || undefined,
   }
 }

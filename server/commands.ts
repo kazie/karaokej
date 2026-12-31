@@ -4,7 +4,10 @@ import { posix } from 'node:path'
 import { parseArgs, type ParseArgsOptionDescriptor } from 'node:util'
 import { errorMessage } from '../src/shared/errors'
 import { CHANGE_KINDS, type ChangeKind } from './auditLog'
+import { socketPathFrom } from './config'
+import { requestScan } from './control'
 import { openExistingDb, transaction, type Database } from './db/database'
+import type { ScanResult } from './indexer'
 import {
   cleanLog,
   logReport,
@@ -64,7 +67,8 @@ interface Output {
 interface Command {
   summary: string
   options: readonly (keyof typeof OPTIONS)[]
-  run: (values: Values, context: CommandContext) => Output | Promise<Output>
+  /** `say` prints a line before the result is there. */
+  run: (values: Values, context: CommandContext, say: (line: string) => void) => Output | Promise<Output>
 }
 
 /** Ask the database in one transaction, so that the numbers agree with each other while the server writes. */
@@ -313,6 +317,34 @@ const COMMANDS: Record<string, Command> = {
       return { data, lines: problemLines(data, context.timeZone) }
     },
   },
+  rescan: {
+    summary: 'Read the library now, and say what changed',
+    options: ['json'],
+    async run(_values, context, say) {
+      const from = Temporal.Now.instant()
+      const data = await requestScan(socketPathFrom(context.dbPath), (joined) => {
+        say(
+          joined
+            ? 'A scan is already running. Waiting for it; files added after it started may need another one.'
+            : 'Scanning…',
+        )
+      })
+      return { data, lines: rescanLines(data, duration(from, Temporal.Now.instant())) }
+    },
+  },
+}
+
+function rescanLines(result: ScanResult, took: string): string[] {
+  const { found, added, updated, moved, missing, back, removed, kept, unreadable } = result
+  const counts =
+    `${number(added)} added, ${number(updated)} changed, ${number(moved)} moved, ` +
+    `${number(missing)} missing, ${number(back)} back, ${number(removed)} removed`
+  const lines = [`Done in ${took}: ${plural(found, 'file')}, ${counts}.`]
+  if (kept) {
+    lines.push(`Kept ${plural(kept, 'song')} that couldn't be reached. Couldn't read:`)
+    lines.push(...unreadable.map((path) => `  ${path}`))
+  }
+  return lines
 }
 
 function helpLines(): string[] {
@@ -376,9 +408,13 @@ async function execute(args: string[], context: CommandContext): Promise<void> {
   }
 
   const command = commandFrom(positionals, values)
-  const { data, lines } = await command.run(values, context)
+  // With --json, the result is all there is to print.
+  const say = (line: string) => {
+    if (!values.json) context.out(printable(line))
+  }
+  const { data, lines } = await command.run(values, context, say)
   if (values.json) context.out(printableJson(data))
-  else for (const line of lines) context.out(printable(line))
+  else lines.forEach(say)
 }
 
 /** Runs one command and returns its exit code. */

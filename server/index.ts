@@ -2,7 +2,8 @@ import { serve } from '@hono/node-server'
 import { WebSocketServer } from 'ws'
 import { createApp } from './app'
 import type { ScanStarter } from './auditLog'
-import { loadConfig } from './config'
+import { loadConfig, socketPathFrom } from './config'
+import { serveControl } from './control'
 import { openDb } from './db/database'
 import { Indexer } from './indexer'
 import { ROOM_CLEANUP_INTERVAL, RoomRegistry } from './rooms'
@@ -21,12 +22,17 @@ const indexer = new Indexer({
   onStatus: (s) => rooms.setScan(s),
 })
 
-const app = createApp({ ...config, db, songs, indexer, rooms })
+const app = createApp({ ...config, db, songs, rooms })
 
 const wss = new WebSocketServer({ noServer: true })
+let control: ReturnType<typeof serveControl> | undefined
 const server = serve(
   { fetch: app.fetch, port: config.port, hostname: config.host, websocket: { server: wss } },
-  (info) => console.log(`Karaokej listening on port ${info.port}`),
+  (info) => {
+    console.log(`Karaokej listening on port ${info.port}`)
+    // Only now: a second server started by mistake on the same port fails above, and leaves the first one's socket.
+    control = serveControl(socketPathFrom(config.dbPath), indexer)
+  },
 )
 
 const HEARTBEAT = Temporal.Duration.from({ seconds: 30 })
@@ -73,6 +79,7 @@ function shutdown() {
   if (rescanTimer) clearInterval(rescanTimer)
   clearInterval(roomTimer)
   rooms.touchConnected()
+  control?.close()
   for (const ws of wss.clients) ws.terminate()
   server.close(() => {
     db.close()
