@@ -49,7 +49,7 @@ const OPTIONS = {
   limit: { type: 'string', arg: '<n>', help: '50 unless given. 0 shows all' },
   scans: { type: 'boolean', arg: '', help: 'The scans instead of the files' },
   before: { type: 'string', arg: '<time>', help: 'Remove what is older than this, such as 1y' },
-  all: { type: 'boolean', arg: '', help: 'Remove everything' },
+  all: { type: 'boolean', arg: '', help: 'Remove everything but the latest scans' },
   yes: { type: 'boolean', arg: '', help: 'Really remove. Without it, only says how much that would be' },
   json: { type: 'boolean', arg: '', help: 'Print JSON, with times in UTC (not with log clean)' },
   help: { type: 'boolean', arg: '', help: 'Show this' },

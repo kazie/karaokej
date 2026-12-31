@@ -146,7 +146,7 @@ Showing 3 of 3. Not shown: 2,143 songs that were already there when logging star
 Showing 3 of 3.
 ```
 
-`karaokej log clean` removes old entries and scans from the log. It needs `--before <time>` or `--all`, and it only removes anything with `--yes`. Songs and rooms stay.
+`karaokej log clean` removes old entries and scans from the log. It needs `--before <time>` or `--all`, and it only removes anything with `--yes`. Songs and rooms stay. So does the latest scan, whatever its age, for `problems` and `stats` to say how it went: the newest one, the newest one that finished, and the newest one that worked, which are often the same.
 
 ```sh
 karaokej log clean --before 1y

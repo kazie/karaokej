@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, type Database } from '../../server/db/database'
 import { Indexer, songId, type IndexerOptions } from '../../server/indexer'
 import { PlayCounts } from '../../server/plays'
+import { cleanLog } from '../../server/reports'
 import { parseSearch, SongRepository, type SongRow } from '../../server/songs'
 import { buildKfn } from '../../src/kfn/buildKfn'
 import { CUT_IN_LIST, KfnEntryType, parseKfnDirectory } from '../../src/kfn/parseKfn'
@@ -862,6 +863,16 @@ describe('Indexer, the log', () => {
 
   beforeEach(() => {
     put(KVALL, kvall(), OLD)
+  })
+
+  it('keeps the record of a scan while the log is cleaned', async () => {
+    await scan()
+    await scan({
+      onStatus: (status) => {
+        if (status.running && status.total) cleanLog(db, 'all', true)
+      },
+    })
+    expect(lastScan()).toMatchObject({ id: 2, finished_at: clock.epochMilliseconds, found: 5 })
   })
 
   it('logs every file of a new library as added, with what is wrong with it', async () => {
