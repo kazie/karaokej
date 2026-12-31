@@ -16,8 +16,10 @@ import { openDb, type Database } from '../../server/db/database'
 import { Indexer } from '../../server/indexer'
 import { RoomRegistry } from '../../server/rooms'
 import { RoomStore } from '../../server/roomStore'
-import { SongRepository } from '../../server/songs'
+import { SongRepository, type SongRow } from '../../server/songs'
 import { buildKfn, songIniText } from '../../src/kfn/buildKfn'
+import type { ServerMessage, SessionState } from '../../src/shared/protocol'
+import type { RoomCode } from '../../src/shared/rooms'
 import { KfnEntryType } from '../../src/kfn/parseKfn'
 
 /** The default time that a missing song stays. */
@@ -117,9 +119,10 @@ export const storedPlays = (db: Database) =>
 export async function createTestApp(root: string, overrides: Partial<AppDeps> = {}) {
   const db = openDb(':memory:')
   const songs = new SongRepository(db)
-  const indexer = new Indexer({ db, songs, root, missingPeriod: WEEK })
-  await indexer.scan()
   const rooms = new RoomRegistry({ songs, store: new RoomStore(db) })
+  const onMoved = (moves: ReadonlyMap<string, SongRow>) => rooms.followMoves(moves)
+  const indexer = new Indexer({ db, songs, root, missingPeriod: WEEK, onMoved })
+  await indexer.scan()
   const app = createApp({
     db,
     songs,
@@ -129,4 +132,19 @@ export async function createTestApp(root: string, overrides: Partial<AppDeps> = 
     ...overrides,
   })
   return { app, db, songs, indexer, rooms }
+}
+
+/** A client in a room of the registry: what it sends, and the last state it was sent. */
+export function joinRoom(registry: RoomRegistry, room: RoomCode) {
+  const states: SessionState[] = []
+  const connection = registry.join(room, (json) => {
+    const message = JSON.parse(json) as ServerMessage
+    if (message.type === 'state') states.push(message.state)
+  })
+  if (!connection) throw new Error('No such room')
+  return {
+    send: (command: object) => connection.receive(JSON.stringify(command)),
+    leave: connection.leave,
+    state: () => states.at(-1)!,
+  }
 }

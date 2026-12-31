@@ -5,9 +5,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { songId } from '../../server/indexer'
 import { parseKfn } from '../../src/kfn/parseKfn'
 import type { CategoryCount, NewRoom, ServerInfo, SessionState, SongPage } from '../../src/shared/protocol'
-import { isRoomCode, ROOM_HEADER } from '../../src/shared/rooms'
+import { isRoomCode, MAIN_ROOM, ROOM_HEADER } from '../../src/shared/rooms'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings'
-import { createTestApp, isRoot, kfnBytes, tempLibrary, withMode } from './helpers'
+import { createTestApp, isRoot, joinRoom, kfnBytes, tempLibrary, withMode } from './helpers'
 
 const lib = tempLibrary()
 const staticDir = mkdtempSync(join(tmpdir(), 'karaokej-static-'))
@@ -136,6 +136,22 @@ describe('REST API', () => {
       expect(await statusWith('A/Song.kfn', 0o000)).toBe(500)
       expect(await status()).toBe(200)
     })
+  })
+
+  it('serves a queued song by the id in the queue after its file has moved', async () => {
+    const own = tempLibrary()
+    try {
+      own.write('A/Song.kfn', kfnBytes('Song'))
+      const { app: other, indexer, rooms } = await createTestApp(own.root)
+      const room = joinRoom(rooms, MAIN_ROOM)
+      room.send({ type: 'enqueue', songId: songId('A/Song.kfn') })
+      own.move('A/Song.kfn', 'B/Song.kfn')
+      await indexer.scan()
+      const res = await other.request(`/api/songs/${room.state().current!.song.id}/file`)
+      expect(res.status).toBe(200)
+    } finally {
+      own.cleanup()
+    }
   })
 
   it('lists a song whose file is gone as missing', async () => {
