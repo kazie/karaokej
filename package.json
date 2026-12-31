@@ -23,7 +23,8 @@
     "format:check": "prettier --check .",
     "dev:web": "vite",
     "dev:server": "tsx watch --clear-screen=false server/index.ts",
-    "start": "node dist-server/index.mjs"
+    "start": "node dist-server/index.mjs",
+    "cli": "node dist-server/cli.mjs"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible-mono": "^5.3.1",

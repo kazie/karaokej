@@ -23,7 +23,8 @@ function minutes(text: string | undefined): Temporal.Duration | null {
 }
 
 /** 7 days when unset or empty. Accepts fractions, so it counts in milliseconds. */
-function missingDays(text: string | undefined): Temporal.Duration {
+export function missingPeriodFrom(env: NodeJS.ProcessEnv): Temporal.Duration {
+  const text = env.KARAOKEJ_MISSING_DAYS
   const days = text?.trim() ? Number(text) : 7
   // Guessing what was meant could remove songs.
   if (!Number.isFinite(days) || days < 0) {
@@ -36,19 +37,22 @@ function missingDays(text: string | undefined): Temporal.Duration {
   return Temporal.Duration.from({ milliseconds })
 }
 
+/** Where the database is. */
+export const dbPathFrom = (env: NodeJS.ProcessEnv): string => resolve(env.KARAOKEJ_DB ?? 'data/karaokej.db')
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const library = env.KARAOKEJ_LIBRARY
   if (!library) throw new Error('KARAOKEJ_LIBRARY must point at the folder containing your .kfn files')
   const here = dirname(fileURLToPath(import.meta.url))
   return {
     libraryRoot: resolve(library),
-    dbPath: resolve(env.KARAOKEJ_DB ?? 'data/karaokej.db'),
+    dbPath: dbPathFrom(env),
     port: Number(env.PORT ?? 3000),
     // Unset: Node listens on all interfaces, IPv6 and IPv4 where available.
     host: env.HOST || undefined,
     publicUrl: env.KARAOKEJ_PUBLIC_URL?.replace(/\/+$/, '') || null,
     rescanInterval: minutes(env.KARAOKEJ_RESCAN_MINUTES),
-    missingPeriod: missingDays(env.KARAOKEJ_MISSING_DAYS),
+    missingPeriod: missingPeriodFrom(env),
     staticDir: resolve(env.KARAOKEJ_STATIC_DIR ?? join(here, '..', 'dist')),
     adminToken: env.KARAOKEJ_ADMIN_TOKEN || undefined,
     password: env.KARAOKEJ_PASSWORD || undefined,

@@ -29,6 +29,8 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
 COPY package.json ./
 RUN mkdir -p /data && chown node:node /data
+# For `podman exec karaokej karaokej log`; README.md has the commands.
+RUN ln -s /app/dist-server/cli.mjs /usr/local/bin/karaokej
 USER node
 # The song index lives here; mount your .kfn library read-only at /library.
 # The health check is defined in the systemd unit (Podman ignores HEALTHCHECK in OCI images).
