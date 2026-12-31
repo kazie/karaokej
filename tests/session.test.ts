@@ -276,3 +276,39 @@ describe('waiting for the song library', () => {
     }
   })
 })
+
+describe('a song whose file has moved', () => {
+  const movedSong = (id: string) => ({ ...item(id).song, id: `new-${id}`, path: `B/${id}.kfn` })
+  const moved = (id: string): SessionAction => ({
+    type: 'moved',
+    songs: new Map([[`song-${id}`, movedSong(id)]]),
+  })
+  const kim = { ...item('a'), singer: 'Kim', ball: false }
+  const playing = () =>
+    run(
+      { type: 'enqueue', item: kim },
+      { type: 'loaded', itemId: 'a', durationMs: 9000 },
+      { type: 'progress', itemId: 'a', positionMs: 1000 },
+    )
+
+  it('is followed by the current song, which goes on as it was', () => {
+    const s = playing()
+    expect(reduce(s, moved('a'))).toEqual({ ...s, current: { ...kim, song: movedSong('a') } })
+  })
+
+  it('is followed wherever it is queued', () => {
+    const twice = [item('b'), { ...item('b'), id: 'c', singer: 'Sam' }]
+    let s = playing()
+    for (const queued of twice) s = reduce(s, { type: 'enqueue', item: queued })
+    const after = reduce(s, moved('b'))
+    expect(after.queue).toEqual(twice.map((i) => ({ ...i, song: movedSong('b') })))
+    expect(after.current).toBe(s.current)
+  })
+
+  it('changes nothing in a room that does not have it', () => {
+    const s = playing()
+    expect(reduce(s, moved('z'))).toBe(s)
+    const idle = initialState()
+    expect(reduce(idle, moved('a'))).toBe(idle)
+  })
+})

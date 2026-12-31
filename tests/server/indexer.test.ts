@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, type Database } from '../../server/db/database'
 import { Indexer, songId, type IndexerOptions } from '../../server/indexer'
 import { PlayCounts } from '../../server/plays'
-import { parseSearch, SongRepository } from '../../server/songs'
+import { parseSearch, SongRepository, type SongRow } from '../../server/songs'
 import { buildKfn } from '../../src/kfn/buildKfn'
 import { KfnEntryType } from '../../src/kfn/parseKfn'
 import { AVI, kfnBytes, MP3, storedPlays, tempLibrary, isRoot, WEEK, withMode } from './helpers'
@@ -461,6 +461,32 @@ describe('Indexer, songs whose file is gone', () => {
     expect(listed()).not.toHaveProperty(['Jul/Snow v2.kfn'])
     expect(songs.byId(songId('Jul/Snow.kfn'))?.title).toBe('Snow, remastered')
     expect(songs.count()).toBe(6)
+  })
+
+  it('tells what moved, once the new places are in the database', async () => {
+    const calls: unknown[] = []
+    const onMoved = (moves: ReadonlyMap<string, SongRow>) => {
+      expect(db.isTransaction).toBe(false)
+      calls.push([...moves].map(([from, row]) => [from, row, songs.byId(row.id)?.path]))
+    }
+    const options = { onMoved, batchSize: 1 }
+    await scan(options)
+    lib.write('new.kfn', kfnBytes('New'))
+    lib.remove('root.kfn')
+    await scan(options)
+    expect(calls).toEqual([])
+
+    lib.move(KVALL, 'Jul/Kväll.kfn')
+    lib.move(POKEMON, 'Jul/Pokémon.kfn')
+    await scan(options)
+    // Once for each batch of rows that moved something.
+    const told = (from: string, to: string) => [
+      [songId(from), expect.objectContaining({ id: songId(to), path: to }), to],
+    ]
+    expect(calls).toHaveLength(2)
+    expect(calls).toEqual(
+      expect.arrayContaining([told(KVALL, 'Jul/Kväll.kfn'), told(POKEMON, 'Jul/Pokémon.kfn')]),
+    )
   })
 
   it('keeps the plays of a renamed file', async () => {

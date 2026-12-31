@@ -4,11 +4,10 @@ import { PlayCounts } from '../../server/plays'
 import { MAX_ROOMS, RoomRegistry } from '../../server/rooms'
 import { RoomStore } from '../../server/roomStore'
 import { SongRepository } from '../../server/songs'
-import type { ServerMessage, SessionState } from '../../src/shared/protocol'
 import { MAIN_ROOM, parseRoomCode, type RoomCode } from '../../src/shared/rooms'
 import { initialScan } from '../../src/shared/session'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings'
-import { dbWithSongs, storedPlays } from './helpers'
+import { dbWithSongs, joinRoom, storedPlays } from './helpers'
 
 const START = Temporal.Instant.fromEpochMilliseconds(0)
 const hoursLater = (hours: number) => START.add({ hours })
@@ -20,20 +19,6 @@ let now: Temporal.Instant
 const startServer = (plays?: PlayCounts) =>
   new RoomRegistry({ songs: new SongRepository(db), store: new RoomStore(db), now: () => now, plays })
 
-function join(registry: RoomRegistry, room: RoomCode) {
-  const states: SessionState[] = []
-  const connection = registry.join(room, (json) => {
-    const message = JSON.parse(json) as ServerMessage
-    if (message.type === 'state') states.push(message.state)
-  })
-  if (!connection) throw new Error('No such room')
-  return {
-    send: (command: object) => connection.receive(JSON.stringify(command)),
-    leave: connection.leave,
-    state: () => states.at(-1)!,
-  }
-}
-
 beforeEach(() => {
   now = START
   db = dbWithSongs()
@@ -42,9 +27,9 @@ beforeEach(() => {
 describe('RoomRegistry', () => {
   it('keeps queues, settings and screens of different rooms apart', () => {
     const registry = startServer()
-    const a = join(registry, registry.create()!)
-    const b = join(registry, registry.create()!)
-    const main = join(registry, MAIN_ROOM)
+    const a = joinRoom(registry, registry.create()!)
+    const b = joinRoom(registry, registry.create()!)
+    const main = joinRoom(registry, MAIN_ROOM)
     a.send({ type: 'hello', role: 'screen' })
     a.send({ type: 'enqueue', songId: 's1' })
     a.send({ type: 'updateSettings', settings: { autoSkipInterludes: true } })
@@ -61,7 +46,7 @@ describe('RoomRegistry', () => {
   it('continues every room after a restart, mid-song', () => {
     const before = startServer()
     const room = before.create()!
-    const screen = join(before, room)
+    const screen = joinRoom(before, room)
     screen.send({ type: 'hello', role: 'screen' })
     screen.send({ type: 'enqueue', songId: 's1', singer: 'Kim' })
     screen.send({ type: 'enqueue', songId: 's2' })
@@ -70,7 +55,7 @@ describe('RoomRegistry', () => {
     screen.send({ type: 'seekBy', deltaMs: 1000 })
     const saved = screen.state()
 
-    const after = join(startServer(), room)
+    const after = joinRoom(startServer(), room)
     // Everything but who is connected; the request number too, or the screen would ignore new requests.
     expect(after.state()).toEqual({ ...saved, screens: 0 })
     expect(after.state()).toMatchObject({ status: 'playing', request: { seq: 1 } })
@@ -79,7 +64,7 @@ describe('RoomRegistry', () => {
   it('finishes a break that ran out while the server was down', async () => {
     const before = startServer()
     const room = before.create()!
-    const screen = join(before, room)
+    const screen = joinRoom(before, room)
     screen.send({ type: 'hello', role: 'screen' })
     screen.send({ type: 'updateSettings', settings: { breakMs: 120_000 } })
     for (const songId of ['s1', 's2']) screen.send({ type: 'enqueue', songId })
@@ -87,7 +72,7 @@ describe('RoomRegistry', () => {
     expect(screen.state()).toMatchObject({ status: 'break', breakEndsAt: 120_000 })
 
     now = hoursLater(1)
-    const after = join(startServer(), room)
+    const after = joinRoom(startServer(), room)
     await vi.waitFor(() =>
       expect(after.state()).toMatchObject({ status: 'loading', current: { song: { title: 'Two' } } }),
     )
@@ -96,8 +81,8 @@ describe('RoomRegistry', () => {
   it('removes rooms unused for 12 hours, but never the main room or one in use', () => {
     const registry = startServer()
     const [left, used] = [registry.create()!, registry.create()!]
-    const visitor = join(registry, left)
-    join(registry, used)
+    const visitor = joinRoom(registry, left)
+    joinRoom(registry, used)
     now = hoursLater(10)
     visitor.leave()
     now = hoursLater(21)
@@ -105,7 +90,7 @@ describe('RoomRegistry', () => {
     expect(registry.join(left, () => {})).not.toBeNull()
 
     const again = startServer()
-    join(again, used)
+    joinRoom(again, used)
     now = hoursLater(50)
     again.removeIdle()
     expect(again.join(left, () => {})).toBeNull()
@@ -117,12 +102,12 @@ describe('RoomRegistry', () => {
   it('counts the 12 hours from when a room was last in use, even if the server stopped or crashed', () => {
     const before = startServer()
     const [stopped, crashed] = [before.create()!, before.create()!]
-    const guest = join(before, stopped)
-    join(before, crashed)
+    const guest = joinRoom(before, stopped)
+    joinRoom(before, crashed)
     now = hoursLater(13)
     before.removeIdle() // the hourly cleanup
     guest.leave()
-    join(before, stopped)
+    joinRoom(before, stopped)
     now = hoursLater(14)
     before.touchConnected() // the server stops
 
@@ -138,13 +123,13 @@ describe('RoomRegistry', () => {
   it('tells new rooms about the library too', () => {
     const registry = startServer()
     registry.setScan({ ...initialScan, songCount: 7 })
-    expect(join(registry, registry.create()!).state().scan.songCount).toBe(7)
+    expect(joinRoom(registry, registry.create()!).state().scan.songCount).toBe(7)
   })
 
   it('makes space at the limit by dropping empty rooms, never ones in use', () => {
     const registry = startServer()
     const busy = registry.create()!
-    join(registry, busy).send({ type: 'enqueue', songId: 's1' })
+    joinRoom(registry, busy).send({ type: 'enqueue', songId: 's1' })
     now = hoursLater(1)
     const unused = registry.create()!
     now = hoursLater(2)
@@ -156,7 +141,7 @@ describe('RoomRegistry', () => {
 
   it('creates no more rooms when all are in use', () => {
     const registry = startServer()
-    for (let i = 1; i < MAX_ROOMS; i++) join(registry, registry.create()!)
+    for (let i = 1; i < MAX_ROOMS; i++) joinRoom(registry, registry.create()!)
     expect(registry.create()).toBeNull()
   })
 
@@ -164,7 +149,7 @@ describe('RoomRegistry', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const registry = startServer()
-      const screen = join(registry, registry.create()!)
+      const screen = joinRoom(registry, registry.create()!)
       db.exec('DROP TABLE rooms') // from here on, every write fails
       screen.send({ type: 'hello', role: 'screen' })
       for (const songId of ['s1', 's2']) screen.send({ type: 'enqueue', songId })
@@ -186,7 +171,7 @@ describe('RoomRegistry, counting plays', () => {
   /** A new room with a screen that is playing s1, 60 s long; s2 waits. */
   function startSong(registry: RoomRegistry) {
     const room = registry.create()!
-    const screen = join(registry, room)
+    const screen = joinRoom(registry, room)
     screen.send({ type: 'hello', role: 'screen' })
     for (const songId of ['s1', 's2']) screen.send({ type: 'enqueue', songId })
     const itemId = screen.state().current!.id
@@ -196,7 +181,7 @@ describe('RoomRegistry, counting plays', () => {
 
   /** The same room after a restart, with its screen back. */
   function restart(room: RoomCode) {
-    const screen = join(startCounting(), room)
+    const screen = joinRoom(startCounting(), room)
     screen.send({ type: 'hello', role: 'screen' })
     return screen
   }
@@ -268,5 +253,53 @@ describe('RoomRegistry, counting plays', () => {
     expect(storedPlays(db)).toEqual([])
     after.send({ type: 'progress', itemId, positionMs: 45_000 })
     expect(storedPlays(db)).toMatchObject([{ song_id: 's1', plays: 1 }])
+  })
+})
+
+describe('RoomRegistry, songs whose files have moved', () => {
+  /** What the indexer says when the file of s1 has moved. */
+  const moveOne = (registry: RoomRegistry) => {
+    const row = { ...new SongRepository(db).byId('s1')!, id: 'n1', path: 'B/one.kfn', category: 'B' }
+    registry.followMoves(new Map([['s1', row]]))
+  }
+
+  it('does not count that as use of a room nobody is in', () => {
+    const registry = startServer()
+    const code = registry.create()!
+    const room = joinRoom(registry, code)
+    room.send({ type: 'enqueue', songId: 's1' })
+    room.leave()
+
+    now = hoursLater(11)
+    moveOne(registry)
+    now = hoursLater(12)
+    const restarted = startServer()
+    restarted.removeIdle()
+    expect(restarted.has(code)).toBe(false)
+  })
+
+  it('follows them in every room, saves that, and counts plays for the new place', () => {
+    const plays = new PlayCounts(db)
+    const registry = startServer(plays)
+    const codes = [MAIN_ROOM, registry.create()!]
+    const [a, b] = codes.map((code) => joinRoom(registry, code))
+    for (const room of [a!, b!]) {
+      room.send({ type: 'hello', role: 'screen' })
+      room.send({ type: 'enqueue', songId: 's2' })
+      room.send({ type: 'enqueue', songId: 's1', singer: 'Kim' })
+    }
+
+    moveOne(registry)
+
+    const queued = { singer: 'Kim', song: { id: 'n1', path: 'B/one.kfn', category: 'B' } }
+    expect([a!.state().queue, b!.state().queue]).toMatchObject([[queued], [queued]])
+    const restarted = startServer(plays)
+    expect(codes.map((code) => joinRoom(restarted, code).state().queue)).toMatchObject([[queued], [queued]])
+
+    a!.send({ type: 'skip' })
+    const itemId = a!.state().current!.id
+    a!.send({ type: 'loaded', itemId, durationMs: 1000 })
+    a!.send({ type: 'progress', itemId, positionMs: 600 })
+    expect(storedPlays(db)).toMatchObject([{ song_id: 'n1', plays: 1 }])
   })
 })

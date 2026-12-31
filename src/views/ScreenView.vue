@@ -88,7 +88,8 @@ watch(
 )
 
 watch(
-  [() => current.value?.id, started] as const,
+  // The song id too: it changes when the file moves, and a download that isn't done needs the new one.
+  [() => current.value?.id, started, () => current.value?.song.id] as const,
   async ([itemId, isStarted]) => {
     if (!itemId) {
       loadController?.abort()

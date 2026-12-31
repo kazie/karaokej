@@ -231,6 +231,8 @@ export interface IndexerOptions {
   missingPeriod: Temporal.Duration
   now?: () => Temporal.Instant
   onStatus?: (status: ScanStatus) => void
+  /** Songs whose files were renamed or moved, by their old id; called once their new rows are in. */
+  onMoved?: (songs: ReadonlyMap<string, SongRow>) => void
   /** Parallel header reads; keep modest for network mounts. */
   concurrency?: number
   /** Rows written per transaction. */
@@ -353,11 +355,15 @@ export class Indexer {
        * This is the only way that a scan writes a song.
        */
       const write = (changes: SongChange[]) => {
+        const moved = new Map<string, SongRow>()
         const kinds = transaction(db, () =>
           changes.map(([before, after]) => {
             if (before && before.path !== after?.path) {
               remove.run(before.path)
-              if (after) this.plays.move(before.id, after.id)
+              if (after) {
+                this.plays.move(before.id, after.id)
+                moved.set(before.id, after)
+              }
             }
             if (after) upsert.run({ ...after })
             return this.log.record(before, after, startedAt)
@@ -365,6 +371,7 @@ export class Indexer {
         )
         // Only a file that was read can turn out to be as it was.
         for (const kind of kinds) result[kind ? COUNTED_AS[kind] : 'unchanged']++
+        if (moved.size) this.opts.onMoved?.(moved)
       }
 
       // Their files are there, whatever the reading below finds out about them.

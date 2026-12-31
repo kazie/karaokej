@@ -22,6 +22,7 @@ const indexer = new Indexer({
   root: config.libraryRoot,
   missingPeriod: config.missingPeriod,
   onStatus: (s) => rooms.setScan(s),
+  onMoved: (moved) => rooms.followMoves(moved),
 })
 
 const app = createApp({ ...config, db, songs, rooms })

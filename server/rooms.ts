@@ -12,7 +12,7 @@ import { initialScan, initialState } from '../src/shared/session'
 import { SessionHub, type HubClient } from './hub'
 import type { PlayCounts } from './plays'
 import type { RoomStore } from './roomStore'
-import type { SongRepository } from './songs'
+import { toSong, type SongRepository, type SongRow } from './songs'
 
 /** Rooms nobody has been connected to for this long are removed. */
 const ROOM_IDLE = Temporal.Duration.from({ hours: 12 })
@@ -101,6 +101,12 @@ export class RoomRegistry {
     for (const { hub } of this.rooms.values()) hub.setScan(scan)
   }
 
+  /** Let the queues follow songs whose files have moved, given by their old id. */
+  followMoves(moved: ReadonlyMap<string, SongRow>): void {
+    const songs = new Map([...moved].map(([from, row]) => [from, toSong(row)]))
+    for (const { hub } of this.rooms.values()) hub.dispatch({ type: 'moved', songs })
+  }
+
   /** Save that rooms with someone connected are in use now; otherwise only joining, leaving and changes are. */
   touchConnected(): void {
     for (const [code, room] of this.rooms) if (room.hub.clientCount) this.touch(code, room)
@@ -162,7 +168,11 @@ export class RoomRegistry {
     const hub = new SessionHub(this.songs, {
       state,
       now: () => this.now().epochMilliseconds,
-      onSave: (state) => this.persist(() => this.store.save(code, state, this.now())),
+      onSave: (state) => {
+        // A change that the server makes by itself, such as following a moved file, is no use of the room.
+        const usedAt = hub.clientCount ? this.now() : this.rooms.get(code)!.lastActiveAt
+        this.persist(() => this.store.save(code, state, usedAt))
+      },
       onPlayed: plays && ((songId) => this.count(plays, songId)),
     })
     hub.setScan(this.scan)

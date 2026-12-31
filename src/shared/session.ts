@@ -8,6 +8,7 @@ import {
   type QueueItem,
   type ScanStatus,
   type SessionState,
+  type Song,
 } from './protocol'
 import { DEFAULT_SETTINGS, hasSettings } from './settings'
 
@@ -18,6 +19,8 @@ export type SessionAction =
   /** The current break has lasted its time. */
   | { type: 'breakOver' }
   | { type: 'screens'; count: number }
+  /** Files have been renamed or moved, which gives their songs new ids; by the old one. */
+  | { type: 'moved'; songs: ReadonlyMap<string, Song> }
   | { type: 'scan'; scan: ScanStatus }
 
 export const initialScan: ScanStatus = {
@@ -95,6 +98,20 @@ function request(state: SessionState, req: NewPlaybackRequest): SessionState {
 
 function setBall(item: QueueItem, itemId: string, enabled: boolean): QueueItem {
   return item.id === itemId && item.ball !== enabled ? { ...item, ball: enabled } : item
+}
+
+/** The item with its song's new place, if that moved. The item keeps its own id. */
+function follow(item: QueueItem, songs: ReadonlyMap<string, Song>): QueueItem {
+  const song = songs.get(item.song.id)
+  return song ? { ...item, song } : item
+}
+
+/** Change the current and queued items; the same state if `update` returns every one as it was. */
+function updateItems(state: SessionState, update: (item: QueueItem) => QueueItem): SessionState {
+  const current = state.current && update(state.current)
+  const queue = state.queue.map(update)
+  const changed = current !== state.current || queue.some((i, n) => i !== state.queue[n])
+  return changed ? { ...state, current, queue } : state
 }
 
 function advance(state: SessionState): SessionState {
@@ -175,12 +192,10 @@ export function reduce(state: SessionState, action: SessionAction, now: number):
       return hasSettings(state.settings, action.settings)
         ? state
         : { ...state, settings: { ...state.settings, ...action.settings } }
-    case 'setBall': {
-      const current = state.current && setBall(state.current, action.itemId, action.enabled)
-      const queue = state.queue.map((i) => setBall(i, action.itemId, action.enabled))
-      const changed = current !== state.current || queue.some((i, n) => i !== state.queue[n])
-      return changed ? { ...state, current, queue } : state
-    }
+    case 'setBall':
+      return updateItems(state, (i) => setBall(i, action.itemId, action.enabled))
+    case 'moved':
+      return updateItems(state, (i) => follow(i, action.songs))
     case 'loaded':
       if (!isCurrent(state, action.itemId) || state.status !== 'loading') return state
       return { ...state, status: 'playing', durationMs: action.durationMs, waiting: false }

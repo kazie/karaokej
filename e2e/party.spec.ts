@@ -1,4 +1,5 @@
 import { devices, expect, test, type Browser, type Page } from '@playwright/test'
+import { songId } from '../server/indexer'
 import type { SongPage } from '../src/shared/protocol'
 
 async function queueSongs(phone: Page, ...songs: string[]) {
@@ -9,12 +10,13 @@ async function queueSongs(phone: Page, ...songs: string[]) {
 }
 
 /** A room with a screen, and a phone that has queued `song`. `errors` collects both pages' errors. */
-async function startParty(browser: Browser, song = 'Demo Song') {
+async function startParty(browser: Browser, song = 'Demo Song', prepare?: (screen: Page) => Promise<void>) {
   const screen = await (await browser.newContext()).newPage()
   const phone = await (await browser.newContext(devices['Pixel 7'])).newPage()
   const errors: Error[] = []
   for (const page of [screen, phone]) page.on('pageerror', (e) => errors.push(e))
 
+  await prepare?.(screen)
   await screen.goto('/')
   await screen.getByRole('button', { name: 'Create a room' }).click()
   await screen.waitForURL('/r/*')
@@ -236,6 +238,38 @@ test('a screen that is reloaded while the library is away says why it does not p
   await screen.reload()
   await screen.getByRole('button', { name: 'Start windowed' }).click()
   await expect(screen.getByText('The song library can’t be reached.')).toBeVisible()
+
+  expect(errors).toEqual([])
+})
+
+test('a song that moves while it loads is downloaded from its new place', async ({ browser }) => {
+  // All tests share one library, so nothing is moved: the screen is only told that the song has a new id.
+  let ids: [from: string, to: string] | undefined
+  const [demo, duet] = [songId('demo.kfn'), songId('duet.kfn')]
+  let downloads = 0
+  const { screen, phone, errors } = await startParty(browser, 'Demo Song', async (page) => {
+    await page.routeWebSocket(/\/ws/, (ws) => {
+      const server = ws.connectToServer()
+      server.onMessage((message) => ws.send(ids ? String(message).replaceAll(...ids) : message))
+    })
+    await page.route('**/api/songs/*/file', (route) => {
+      downloads++
+      return route.request().url().includes(demo) ? route.fulfill({ status: 503 }) : route.continue()
+    })
+  })
+  await expect(screen.getByText('The song library can’t be reached.')).toBeVisible()
+
+  ids = [demo, duet]
+  await queueSongs(phone, 'Flying Demo') // any change makes the server send the state
+  await expect(screen.locator('.line', { hasText: 'Singer one sings the first verse' })).toBeAttached()
+
+  // A song that plays is not downloaded again when it moves.
+  const before = downloads
+  ids = [demo, songId('flying.kfn')]
+  await queueSongs(phone, 'Duet Demo')
+  await expect(phone.getByRole('tab', { name: 'Queue' })).toContainText('2')
+  await screen.waitForTimeout(500)
+  expect(downloads).toBe(before)
 
   expect(errors).toEqual([])
 })
