@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, renameSync, utimesSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createApp, type AppDeps } from '../../server/app'
@@ -29,6 +29,9 @@ export function kfnBytes(title: string, artist = '', album = '', music = MP3): U
 }
 
 /** A throwaway library directory; files are written relative to it. */
+/** Root ignores file permissions, so tests of them need a normal user. */
+export const isRoot = process.getuid?.() === 0
+
 export function tempLibrary() {
   const root = mkdtempSync(join(tmpdir(), 'karaokej-lib-'))
   return {
@@ -38,6 +41,10 @@ export function tempLibrary() {
       mkdirSync(dirname(abs), { recursive: true })
       writeFileSync(abs, data)
       return abs
+    },
+    /** Set the modification time of a file. */
+    touch(path: string, time: Date) {
+      utimesSync(join(root, path), time, time)
     },
     /** Keeps the file's contents and modification time. */
     move(from: string, to: string) {

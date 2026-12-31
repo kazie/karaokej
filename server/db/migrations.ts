@@ -75,4 +75,48 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE songs ADD COLUMN missing_since INTEGER;
   ALTER TABLE songs ADD COLUMN fingerprint TEXT;
   `,
+  /* 7: the history of the library, which starts with the songs that are there */ `
+  CREATE TABLE scans (
+    id INTEGER PRIMARY KEY,
+    started_by TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    -- NULL while it runs, and for good if the server stopped before it was done.
+    finished_at INTEGER,
+    found INTEGER NOT NULL DEFAULT 0,
+    added INTEGER NOT NULL DEFAULT 0,
+    updated INTEGER NOT NULL DEFAULT 0,
+    moved INTEGER NOT NULL DEFAULT 0,
+    missing INTEGER NOT NULL DEFAULT 0,
+    back INTEGER NOT NULL DEFAULT 0,
+    removed INTEGER NOT NULL DEFAULT 0,
+    kept INTEGER NOT NULL DEFAULT 0,
+    -- JSON array of paths
+    unreadable TEXT NOT NULL DEFAULT '[]',
+    error TEXT
+  );
+  CREATE INDEX scans_by_time ON scans (started_at);
+
+  CREATE TABLE song_changes (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    path TEXT NOT NULL,
+    title TEXT NOT NULL,
+    artist TEXT NOT NULL,
+    -- JSON: the old and new value of each field that differs
+    details TEXT
+  );
+  CREATE INDEX song_changes_by_time ON song_changes (at);
+
+  -- NULL: from before this was recorded
+  ALTER TABLE songs ADD COLUMN added_at INTEGER;
+  -- Why the file can't be read just now. Unlike error, which means that the file itself is damaged.
+  ALTER TABLE songs ADD COLUMN read_error TEXT;
+  -- A scan used to put why it couldn't read a new file into error, as Node words it: "EACCES: …".
+  UPDATE songs SET read_error = error, error = NULL WHERE fingerprint IS NULL AND error GLOB 'E[A-Z]*: *';
+
+  INSERT INTO song_changes (at, kind, path, title, artist)
+    SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER), 'existing', path, title, artist
+    FROM songs ORDER BY path;
+  `,
 ]
