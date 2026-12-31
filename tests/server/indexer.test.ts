@@ -1,6 +1,6 @@
-import { chmodSync, symlinkSync, utimesSync } from 'node:fs'
+import { chmodSync, Dir, symlinkSync, type Dirent, utimesSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, type Database } from '../../server/db/database'
 import { Indexer, songId } from '../../server/indexer'
 import { parseSearch, SongRepository } from '../../server/songs'
@@ -24,9 +24,40 @@ beforeEach(() => {
   lib.write('root.kfn', kfnBytes(''))
 })
 
-afterEach(() => lib.cleanup())
+afterEach(() => {
+  vi.restoreAllMocks()
+  lib.cleanup()
+})
 
 const indexer = () => new Indexer({ db, songs, root: lib.root, concurrency: 2 })
+const rows = () => db.prepare('SELECT * FROM songs ORDER BY path').all()
+
+/** Scan while a folder has other permissions. */
+async function scanWithMode(folder: string, mode: number) {
+  const abs = join(lib.root, folder)
+  chmodSync(abs, mode)
+  try {
+    return await indexer().scan()
+  } finally {
+    chmodSync(abs, 0o755)
+  }
+}
+
+/** Make reading a folder fail after its first entry, as long as `fails` says so. */
+function failReading(fails: (folder: string) => boolean, code: string) {
+  const read = Dir.prototype[Symbol.asyncIterator]
+  const spy = vi.spyOn(Dir.prototype, Symbol.asyncIterator)
+  spy.mockImplementation(async function* (this: Dir): AsyncGenerator<Dirent, undefined> {
+    for await (const entry of read.call(this)) {
+      yield entry
+      if (fails(this.path)) throw Object.assign(new Error(code), { code })
+    }
+    return undefined
+  })
+}
+
+// Root ignores permissions.
+const itAsUser = it.skipIf(process.getuid?.() === 0)
 
 describe('Indexer', () => {
   it('indexes .kfn files with metadata, categories and fallbacks', async () => {
@@ -120,7 +151,7 @@ describe('Indexer', () => {
   })
 
   // Root ignores file permissions, so this can only be tested as a normal user.
-  it.skipIf(process.getuid?.() === 0)('tries again later when a file cannot be read just now', async () => {
+  itAsUser('tries again later when a file cannot be read just now', async () => {
     const abs = lib.write('Net/song.kfn', kfnBytes('Known title'))
     await indexer().scan()
     lib.write('Net/song.kfn', kfnBytes('Converted title'))
@@ -142,16 +173,91 @@ describe('Indexer', () => {
   })
 
   // Root ignores directory permissions, so this can only be tested as a normal user.
-  it.skipIf(process.getuid?.() === 0)('skips unreadable subdirectories instead of failing', async () => {
+  itAsUser('skips unreadable subdirectories instead of failing', async () => {
     lib.write('lost+found/hidden.kfn', kfnBytes('Hidden'))
-    chmodSync(join(lib.root, 'lost+found'), 0o000)
+    expect(await scanWithMode('lost+found', 0o000)).toMatchObject({ found: 5, added: 5 })
+    expect(songs.count()).toBe(5)
+    // No known song is missing because of it, so it isn't worth a warning.
+    expect(await scanWithMode('lost+found', 0o000)).toMatchObject({ unchanged: 5, kept: 0, unreadable: [] })
+  })
+
+  itAsUser.each([
+    { what: 'a folder', folder: 'Anime', mode: 0o000, unreadable: ['Anime'] },
+    // With 444, what is in the folder is listed, but can't be looked at.
+    { what: 'subfolders', folder: 'Anime', mode: 0o444, unreadable: ['Anime/O', 'Anime/P'] },
+    { what: 'files', folder: 'Övrigt', mode: 0o444, unreadable: ['Övrigt/Kväll.KFN', 'Övrigt/broken.kfn'] },
+  ])('keeps songs while $what cannot be read', async ({ folder, mode, unreadable }) => {
+    await indexer().scan()
+    const before = rows()
+    expect(await scanWithMode(folder, mode)).toEqual({
+      found: 3,
+      added: 0,
+      updated: 0,
+      removed: 0,
+      unchanged: 3,
+      kept: 2,
+      unreadable,
+    })
+    expect(rows()).toEqual(before)
+    expect(await indexer().scan()).toMatchObject({ added: 0, unchanged: 5, kept: 0, unreadable: [] })
+  })
+
+  itAsUser('still removes deleted songs while a folder is unreadable', async () => {
+    const target = lib.write('target', kfnBytes('Linked'))
+    symlinkSync(target, join(lib.root, 'Övrigt/link.kfn'))
+    // Not inside `Anime`, though it starts the same.
+    lib.write('Anime 2/x.kfn', kfnBytes('X'))
+    await indexer().scan()
+    for (const path of ['Övrigt/broken.kfn', 'target', 'Anime 2/x.kfn']) lib.remove(path)
+    expect(await scanWithMode('Anime', 0o000)).toMatchObject({ removed: 3, kept: 2, unreadable: ['Anime'] })
+    expect(songs.search({ category: 'Övrigt' }).songs.map((s) => s.title)).toEqual(['Kväll'])
+  })
+
+  itAsUser('keeps songs when a new link leads to their unreadable folder', async () => {
+    const elsewhere = tempLibrary()
     try {
-      const result = await indexer().scan()
-      expect(result.found).toBe(5)
-      expect(songs.count()).toBe(5)
+      elsewhere.write('song.kfn', kfnBytes('Elsewhere'))
+      symlinkSync(elsewhere.root, join(lib.root, 'Link'))
+      await indexer().scan()
+      // The scan gets to this one first: it reads folders before the links next to them.
+      symlinkSync(elsewhere.root, join(lib.root, 'Anime/Link'))
+      expect(await scanWithMode('Link', 0o444)).toMatchObject({ removed: 0, kept: 1 })
+      expect(songs.byId(songId('Link/song.kfn'))).toBeDefined()
     } finally {
-      chmodSync(join(lib.root, 'lost+found'), 0o755)
+      elsewhere.cleanup()
     }
+  })
+
+  // The error is over at once, so only the walk can know which songs it was about.
+  it('keeps songs when a new link to their folder fails to be read once', async () => {
+    const elsewhere = tempLibrary()
+    try {
+      elsewhere.write('song.kfn', kfnBytes('Elsewhere'))
+      symlinkSync(elsewhere.root, join(lib.root, 'Link'))
+      await indexer().scan()
+      symlinkSync(elsewhere.root, join(lib.root, 'Anime/Link'))
+      failReading((folder) => folder === join(lib.root, 'Anime/Link'), 'EIO')
+      expect(await indexer().scan()).toMatchObject({ removed: 0, kept: 1 })
+      expect(songs.byId(songId('Link/song.kfn'))).toBeDefined()
+    } finally {
+      elsewhere.cleanup()
+    }
+  })
+
+  // ENOENT may be about one of the entries, so it doesn't mean that the folder is gone.
+  it.each(['EIO', 'ENOENT'])('keeps songs when reading their folder fails halfway (%s)', async (code) => {
+    lib.write('Net/a.kfn', kfnBytes('A'))
+    lib.write('Net/b.kfn', kfnBytes('B'))
+    await indexer().scan()
+    const before = rows()
+    let failing = join(lib.root, 'Net')
+    failReading((folder) => folder === failing, code)
+    expect(await indexer().scan()).toMatchObject({ found: 6, removed: 0, kept: 1, unreadable: ['Net'] })
+    expect(rows()).toEqual(before)
+
+    failing = lib.root
+    await expect(indexer().scan()).rejects.toThrow(code)
+    expect(rows()).toEqual(before)
   })
 
   it('follows symlinked directories once', async () => {

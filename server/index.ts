@@ -45,10 +45,13 @@ const heartbeat = every(HEARTBEAT, () => {
 
 function rescan() {
   indexer.scan().then(
-    (r) =>
+    (r) => {
       console.log(
         `Library indexed: ${r.found} files (${r.added} new, ${r.updated} changed, ${r.removed} removed)`,
-      ),
+      )
+      if (r.kept > 0)
+        console.warn(`Kept ${r.kept} songs this scan couldn't reach. Unreadable: ${r.unreadable.join(', ')}`)
+    },
     (e: unknown) => console.error('Library scan failed:', e),
   )
 }
