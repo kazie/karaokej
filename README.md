@@ -41,6 +41,7 @@ The first index of a large library takes a while (about 35 s for 2,000+ files ov
 | `KARAOKEJ_MISSING_DAYS`   | `7`                | Days that a song whose file is gone stays in the list, marked as missing. `0` removes it at once.                                                                                               |
 | `KARAOKEJ_ADMIN_TOKEN`    | (none)             | Enables `POST /api/library/rescan`, which must send it as `Authorization: Bearer <token>`. Use a long random string of letters and digits.                                                      |
 | `KARAOKEJ_PASSWORD`       | (none)             | Site password, needed to create rooms and to use the main room. Guests only need a room code. Without it, anyone who can reach the server can do both, and can search and download the library. |
+| `TZ`                      | (system's)         | Time zone of the times that the `karaokej` command prints, such as `Europe/Stockholm`. A container's clock is in UTC, and an unknown name also gives UTC.                                       |
 
 ## Using it
 
@@ -72,7 +73,7 @@ loginctl enable-linger "$USER"   # start at boot without logging in
 journalctl --user -u karaokej -f
 ```
 
-The service restarts the container if it crashes. It also restarts it if `/api/health` fails 3 times in a row, which happens when the database or the library mount becomes unavailable. To update, rebuild the image with the same `podman build` command and run `systemctl --user restart karaokej`. If you installed the service before `KARAOKEJ_MISSING_DAYS` existed, first copy the new `karaokej.service` as above and run `systemctl --user daemon-reload`. Otherwise the setting never reaches the app.
+The service restarts the container if it crashes. It also restarts it if `/api/health` fails 3 times in a row, which happens when the database or the library mount becomes unavailable. To update, rebuild the image with the same `podman build` command and run `systemctl --user restart karaokej`. If you installed the service before `KARAOKEJ_MISSING_DAYS` or `TZ` existed, first copy the new `karaokej.service` as above and run `systemctl --user daemon-reload`. Otherwise those settings never reach the app.
 
 Notes:
 
@@ -80,6 +81,83 @@ Notes:
 - The library is mounted read-only, and the index lives in the `karaokej-data` volume.
 - The unit runs the container with `--userns=keep-id`, so the app reads the library as your own user.
 - **FUSE mounts** (rclone, sshfs) are invisible to containers unless mounted with `--allow-other` (and `user_allow_other` in `/etc/fuse.conf`).
+
+## Looking after the server
+
+The `karaokej` command shows what happened to the song files, and which songs need attention. With the service above, run it inside the container:
+
+```sh
+podman exec karaokej karaokej log --since 7d
+```
+
+Without a container, run `pnpm build` once, and then `pnpm cli log --since 7d`. It reads the database that `KARAOKEJ_DB` points at, and it works whether the server is running or not. `problems` also needs the same `KARAOKEJ_MISSING_DAYS` as the server, if you changed it. Run it as the same user as the server.
+
+`karaokej log` shows what happened to the song files, newest first:
+
+```
+2026-12-30 21:04  moved    Anime/Opening.kfn → Anime/O/Opening.kfn
+2026-12-30 21:04  changed  Jul/Snow.kfn   title: "Snow" → "Let It Snow"
+2026-12-28 09:12  broken   Jul/Bells.kfn  Not a KFN file (missing KFNB signature)
+
+Showing 3 of 3. Not shown: 2,143 songs that were already there when logging started (--kind existing).
+```
+
+| Option            | Meaning                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `--since <time>`  | Only this period: a whole number with `h`, `d`, `w`, `m` (months) or `y`, such as `7d`.                                  |
+| `--kind <kind>`   | `added`, `changed`, `moved`, `missing`, `back`, `removed`, `broken`, `fixed` or `existing`. Can be given more than once. |
+| `--folder <path>` | Only files in this folder or below it, such as `Anime` or `Anime/Ghibli`. For moves, the old path counts too.            |
+| `--limit <n>`     | 50 unless given. `0` shows all.                                                                                          |
+| `--scans`         | The scans of the library instead of the files. Can't be combined with `--kind` or `--folder`.                            |
+
+`karaokej log --scans` shows when each reading of the library ran, what started it, how long it took and what it did:
+
+```
+2026-12-30 21:04  manual   38 s       2,139 files: 1 changed, 1 moved
+2026-12-30 20:04  timer    under 1 s  failed: No .kfn files found in /library; keeping the existing index. Is the library mounted?
+2026-12-29 09:12  timer    41 s       2,139 files: 1 missing
+
+Showing 3 of 3.
+```
+
+`karaokej log clean` removes old entries and scans from the log. It needs `--before <time>` or `--all`, and it only removes anything with `--yes`. Songs and rooms stay.
+
+```sh
+karaokej log clean --before 1y
+# Would remove 3,120 log entries and 214 scans. Add --yes to remove them.
+karaokej log clean --before 1y --yes
+# Removed 3,120 log entries and 214 scans.
+```
+
+`karaokej stats` sums up the library:
+
+```
+Songs: 2,143 (18.4 GB)
+  Anime  1,204
+  Jul      216
+  Pop      723
+Rooms: 1
+Last scan: 2026-12-30 21:04, manual, 38 s, 2,139 files: 1 changed, 1 moved
+Changes in the last 7 days: 1 changed, 1 moved, 1 broken
+Changes in the last 30 days: 1 changed, 1 moved, 1 broken
+```
+
+`karaokej problems` lists the songs that need attention:
+
+```
+Damaged files (1):
+  Jul/Bells.kfn  Not a KFN file (missing KFNB signature)
+
+Missing (1):
+  Jul/Sleigh.kfn  since 2026-12-29, a scan removes it from 2027-01-05
+
+Music that browsers can't play (1):
+  Pop/Video.kfn  AVI
+```
+
+It also lists files that can't be read just now, and what the last scan couldn't reach. If the last scan failed, it says so first.
+
+Every command takes `--help`, and all but `log clean` take `--json`, which prints the same data with times in UTC. The exit code is 0 when it worked, 1 when it failed and 2 for a wrong command or option.
 
 ## Development
 
@@ -93,7 +171,7 @@ pnpm lint && pnpm format:check && pnpm typecheck
 
 - `src/kfn/`: the KFN parser, shared by the browser (which plays the files) and the server (which reads titles and music formats for the index)
 - `src/shared/protocol.ts`: the REST and WebSocket types
-- `server/`: Hono app, SQLite (`node:sqlite`) with plain SQL migrations, the incremental indexer, the rooms, and the session reducer
+- `server/`: Hono app, SQLite (`node:sqlite`) with plain SQL migrations, the incremental indexer, the rooms, the session reducer, and the `karaokej` command (`cli.ts`)
 - `src/views/`: `ScreenView` and `RemoteView`
 - `histoire.offline.ts`: keeps the Histoire UI offline by dropping its Google Fonts import and serving its icons from local `@iconify-json/*` sets instead of the Iconify API
 

@@ -5,8 +5,18 @@ import type { ScanResult } from './indexer'
 import type { SongRow } from './songs'
 
 export type ScanStarter = 'startup' | 'timer' | 'manual'
-export type ChangeKind =
-  'existing' | 'added' | 'changed' | 'moved' | 'missing' | 'back' | 'removed' | 'broken' | 'fixed'
+export const CHANGE_KINDS = [
+  'added',
+  'changed',
+  'moved',
+  'missing',
+  'back',
+  'removed',
+  'broken',
+  'fixed',
+  'existing',
+] as const
+export type ChangeKind = (typeof CHANGE_KINDS)[number]
 /** What a scan can find. Only the migration that started the log writes `existing`. */
 export type ScanChange = Exclude<ChangeKind, 'existing'>
 

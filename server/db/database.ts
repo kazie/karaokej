@@ -1,6 +1,7 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { errorMessage } from '../../src/shared/errors'
 import { MIGRATIONS } from './migrations'
 
 export type Database = DatabaseSync
@@ -52,4 +53,27 @@ export function openDb(path: string): Database {
   )
   migrate(db)
   return db
+}
+
+/** Open the database that the server made, without creating or migrating it. */
+export function openExistingDb(path: string, { write }: { write: boolean }): Database {
+  if (!statSync(path, { throwIfNoEntry: false })) {
+    throw new Error(`No database at ${path}. Start the server once, or set KARAOKEJ_DB to where it is.`)
+  }
+  let db: DatabaseSync | undefined
+  let version: number
+  try {
+    db = new DatabaseSync(path, { readOnly: !write, timeout: 5000 })
+    version = schemaVersion(db)
+  } catch (e) {
+    db?.close()
+    throw new Error(`Cannot open database ${path}: ${errorMessage(e)}`, { cause: e })
+  }
+  if (version === MIGRATIONS.length) return db
+  db.close()
+  throw new Error(
+    version < MIGRATIONS.length
+      ? `Database ${path} is from an older version. Start the new server once, which upgrades it.`
+      : `Database ${path} is from a newer version. Use the newer karaokej.`,
+  )
 }
