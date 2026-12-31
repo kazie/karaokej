@@ -93,6 +93,68 @@ describe('REST API', () => {
     expect((await get(`/api/songs/${id}/file`)).status).toBe(410)
   })
 
+  describe('the copy that a browser keeps of a song file', () => {
+    const before = new Date('2024-01-01T00:00:00Z')
+    const after = new Date('2025-01-01T00:00:00Z')
+    let own: ReturnType<typeof tempLibrary>
+    let other: typeof app
+    const write = (title: string, time: Date) => {
+      own.write('Song.kfn', kfnBytes(title))
+      own.touch('Song.kfn', time)
+    }
+    beforeEach(async () => {
+      own = tempLibrary()
+      write('Old', before)
+      ;({ app: other } = await createTestApp(own.root))
+    })
+    afterEach(() => own.cleanup())
+
+    /** Ask for the song as a browser does that has a copy with this tag. */
+    const ask = async (tag?: string) =>
+      other.request(`/api/songs/${songId('Song.kfn')}/file`, {
+        headers: tag === undefined ? {} : { 'If-None-Match': tag },
+      })
+    const title = async (res: Response) => parseKfn(new Uint8Array(await res.arrayBuffer())).meta.title
+
+    it('has to be checked with the server before it is used', async () => {
+      const res = await ask()
+      expect(res.headers.get('cache-control')).toBe('private, no-cache')
+      expect(res.headers.get('etag')).toMatch(/^"[^"]+"$/)
+    })
+
+    it('is good while the file is the same', async () => {
+      const tag = (await ask()).headers.get('etag')!
+      // A proxy that compresses marks the tag as weak, and a browser may name several.
+      for (const sent of [tag, `W/${tag}`, `"other", ${tag}`]) {
+        const res = await ask(sent)
+        expect(res.status).toBe(304)
+        expect(res.headers.get('etag')).toBe(tag)
+        expect((await res.arrayBuffer()).byteLength).toBe(0)
+      }
+    })
+
+    it.each([
+      ['another time', 'New', after],
+      ['another size', 'Longer', before],
+      // As after `cp -p`, which keeps the time of the file that it copies.
+      ['new contents of the same size and time', 'New', before],
+    ])('is replaced when the file has %s, also without a scan', async (_, newTitle, time) => {
+      const tag = (await ask()).headers.get('etag')!
+      write(newTitle, time)
+      const res = await ask(tag)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('etag')).not.toBe(tag)
+      expect(await title(res)).toBe(newTitle)
+    })
+
+    it('is not good any more once the file is gone', async () => {
+      own.write('Other.kfn', kfnBytes('Other'))
+      const tag = (await ask()).headers.get('etag')!
+      own.remove('Song.kfn')
+      expect((await ask(tag)).status).toBe(410)
+    })
+  })
+
   describe('when the library cannot be read', () => {
     let own: ReturnType<typeof tempLibrary>
     let other: typeof app

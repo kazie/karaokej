@@ -3,12 +3,15 @@ import { join } from 'node:path'
 import { makeDemoKfn, makeDuetDemoKfn, makeFlyingDemoKfn } from '../src/demo/demoSong'
 import { AVI, kfnBytes, tempLibrary } from '../tests/server/helpers'
 
-const library = tempLibrary()
+// The folder comes from the config, so that tests can change the files.
+const library = tempLibrary(process.env.E2E_LIBRARY)
 process.on('exit', () => library.cleanup())
 library.write('demo.kfn', makeDemoKfn())
 library.write('duet.kfn', makeDuetDemoKfn())
 library.write('flying.kfn', makeFlyingDemoKfn())
 library.write('old.kfn', kfnBytes('Old Format Demo', '', '', AVI))
+// One test damages and repairs this one. Only its title matters here.
+library.write('repair.kfn', kfnBytes('Repair Demo'))
 
 process.env.KARAOKEJ_LIBRARY = library.root
 process.env.KARAOKEJ_DB = join(library.root, 'karaokej.db')

@@ -56,6 +56,10 @@ async function isLibraryReachable(root: string, songCount: number): Promise<bool
   return isFolder && ((await hasEntries(root)) || songCount === 0)
 }
 
+/** Whether `If-None-Match` names the tag. A proxy that compresses marks tags as weak, with `W/`. */
+const namesTag = (header: string | undefined, tag: string) =>
+  header?.split(',').some((t) => t.trim().replace(/^W\//, '') === tag) ?? false
+
 export function createApp(deps: AppDeps): Hono {
   const { db, songs, rooms, libraryRoot } = deps
   const app = new Hono()
@@ -124,6 +128,14 @@ export function createApp(deps: AppDeps): Hono {
       return isGone(e) && (await isLibraryReachable(root, songs.count())) ? gone() : unreachable()
     }
     if (!info.isFile()) return gone()
+    // A browser may keep the file, but has to ask before it uses it: the file can be replaced at any time. So
+    // the tag is from the disk; the index is only as new as the last scan.
+    // The change time too: copying can keep the modification time, but not that one.
+    const tag = `"${info.size}-${info.mtimeMs}-${info.ctimeMs}"`
+    const caching = { 'Cache-Control': 'private, no-cache', ETag: tag }
+    if (namesTag(c.req.header('if-none-match'), caching.ETag)) {
+      return new Response(null, { status: 304, headers: caching })
+    }
     // Opened before answering: after a 200 there is no way to say that it failed.
     const file = createReadStream(abs)
     try {
@@ -137,7 +149,7 @@ export function createApp(deps: AppDeps): Hono {
       headers: {
         'Content-Type': 'application/octet-stream',
         'Content-Length': String(info.size),
-        'Cache-Control': 'private, max-age=3600',
+        ...caching,
       },
     })
   })
