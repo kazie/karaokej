@@ -44,7 +44,7 @@ export class RoomStore {
     this.allStmt = db.prepare('SELECT code, session, last_active_at FROM rooms')
     this.saveStmt = db.prepare(
       `INSERT INTO rooms (code, session, last_active_at) VALUES (?, ?, ?)
-       ON CONFLICT (code) DO UPDATE SET session = excluded.session, last_active_at = excluded.last_active_at`,
+       ON CONFLICT (code) DO UPDATE SET session = excluded.session`,
     )
     this.touchStmt = db.prepare('UPDATE rooms SET last_active_at = ? WHERE code = ?')
     this.deleteStmt = db.prepare('DELETE FROM rooms WHERE code = ?')
@@ -65,6 +65,7 @@ export class RoomStore {
     )
   }
 
+  /** `now` is for a new room, as its time of last use. After that, only `touch` sets it. */
   save(code: RoomCode, state: SessionState, now: Temporal.Instant): void {
     this.saveStmt.run(code, JSON.stringify({ ...state, ...LIVE_ONLY }), now.epochMilliseconds)
   }

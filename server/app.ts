@@ -48,12 +48,12 @@ async function hasEntries(dir: string): Promise<boolean> {
 }
 
 /** An empty library folder while songs are indexed usually means an unmounted share. */
-async function isLibraryReachable(root: string, songCount: number): Promise<boolean> {
+async function isLibraryReachable(root: string, songs: SongRepository): Promise<boolean> {
   const isFolder = await stat(root).then(
     (s) => s.isDirectory(),
     () => false,
   )
-  return isFolder && ((await hasEntries(root)) || songCount === 0)
+  return isFolder && ((await hasEntries(root)) || songs.count() === 0)
 }
 
 /** Whether `If-None-Match` names the tag. A proxy that compresses marks tags as weak, with `W/`. */
@@ -89,7 +89,7 @@ export function createApp(deps: AppDeps): Hono {
     } catch {
       /* reported below */
     }
-    const libraryReachable = await isLibraryReachable(libraryRoot, songs.count())
+    const libraryReachable = await isLibraryReachable(libraryRoot, songs)
     const ok = dbOk && libraryReachable
     return c.json({ ok, db: dbOk, libraryReachable }, ok ? 200 : 503)
   })
@@ -125,7 +125,7 @@ export function createApp(deps: AppDeps): Hono {
     try {
       info = await stat(abs)
     } catch (e) {
-      return isGone(e) && (await isLibraryReachable(root, songs.count())) ? gone() : unreachable()
+      return isGone(e) && (await isLibraryReachable(root, songs)) ? gone() : unreachable()
     }
     if (!info.isFile()) return gone()
     // A browser may keep the file, but has to ask before it uses it: the file can be replaced at any time. So

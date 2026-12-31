@@ -168,11 +168,7 @@ export class RoomRegistry {
     const hub = new SessionHub(this.songs, {
       state,
       now: () => this.now().epochMilliseconds,
-      onSave: (state) => {
-        // A change that the server makes by itself, such as following a moved file, is no use of the room.
-        const usedAt = hub.clientCount ? this.now() : this.rooms.get(code)!.lastActiveAt
-        this.persist(() => this.store.save(code, state, usedAt))
-      },
+      onSave: (state) => this.persist(() => this.store.save(code, state, this.now())),
       onPlayed: plays && ((songId) => this.count(plays, songId)),
     })
     hub.setScan(this.scan)

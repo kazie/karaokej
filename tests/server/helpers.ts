@@ -16,7 +16,7 @@ import { openDb, type Database } from '../../server/db/database'
 import { Indexer } from '../../server/indexer'
 import { RoomRegistry } from '../../server/rooms'
 import { RoomStore } from '../../server/roomStore'
-import { SongRepository, type SongRow } from '../../server/songs'
+import { SongRepository } from '../../server/songs'
 import { buildKfn, songIniText } from '../../src/kfn/buildKfn'
 import type { ServerMessage, SessionState } from '../../src/shared/protocol'
 import type { RoomCode } from '../../src/shared/rooms'
@@ -119,8 +119,13 @@ export async function createTestApp(root: string, overrides: Partial<AppDeps> = 
   const db = openDb(':memory:')
   const songs = new SongRepository(db)
   const rooms = new RoomRegistry({ songs, store: new RoomStore(db) })
-  const onMoved = (moves: ReadonlyMap<string, SongRow>) => rooms.followMoves(moves)
-  const indexer = new Indexer({ db, songs, root, missingPeriod: WEEK, onMoved })
+  const indexer = new Indexer({
+    db,
+    songs,
+    root,
+    missingPeriod: WEEK,
+    onMoved: (moved) => rooms.followMoves(moved),
+  })
   await indexer.scan()
   const app = createApp({
     db,
