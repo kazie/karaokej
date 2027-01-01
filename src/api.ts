@@ -129,13 +129,9 @@ export async function fetchSongFile(
   }
 }
 
-/** Where phones reach the app: the configured public URL, else the address this page was opened on. */
-export const baseUrl = (info: Pick<ServerInfo, 'publicUrl'> | null, location: Location): string =>
-  info?.publicUrl ?? location.origin
-
 /** The URL phones should open to join `room`. */
 export const remoteUrl = (
   info: Pick<ServerInfo, 'publicUrl'> | null,
   location: Location,
   room: RoomCode,
-): string => baseUrl(info, location) + roomPath(room, 'remote')
+): string => (info?.publicUrl ?? location.origin) + roomPath(room, 'remote')

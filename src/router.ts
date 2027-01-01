@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, START_LOCATION, type RouteLocation } from 'vue-router'
-import { MAIN_ROOM, parseRoomCode, roomPath } from './shared/rooms'
+import { parseRoomCode } from './shared/rooms'
 
 const roomOf = (to: RouteLocation) => parseRoomCode(String(to.params.room))
 /** Hand the view its room; the guard below has checked that the code is well formed. */
@@ -15,8 +15,6 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', component: HomeView },
-    { path: roomPath(MAIN_ROOM, 'remote'), component: RemoteView, props: { room: MAIN_ROOM } },
-    { path: roomPath(MAIN_ROOM, 'screen'), component: ScreenView, props: { room: MAIN_ROOM } },
     { path: '/r/:room', component: RoomView, props: roomProps, beforeEnter: checkRoom },
     { path: '/r/:room/remote', component: RemoteView, props: roomProps, beforeEnter: checkRoom },
     { path: '/r/:room/screen', component: ScreenView, props: roomProps, beforeEnter: checkRoom },

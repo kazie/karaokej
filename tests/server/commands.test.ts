@@ -329,6 +329,7 @@ describe('log clean', () => {
     scanRow('startup', '2025-06-01T00:00:00Z')
     scanRow('timer', '2026-12-01T00:00:00Z')
     song('old.kfn')
+    room('ABCD')
   })
 
   const left = () => ({
@@ -450,6 +451,7 @@ describe('stats', () => {
     // Its file is gone, so it takes no room in the library.
     song('Jul/gone.kfn', { size: 7_000_000_000, missing_since: ms('2026-12-30T00:00:00Z') })
     room('ABCD')
+    room('EFGH')
     scanRow('startup', '2026-12-20T08:00:00Z', { finished_at: ms('2026-12-20T08:00:01Z'), found: 1 })
     scanRow('timer', '2026-12-30T20:00:00Z', { finished_at: ms('2026-12-30T20:00:12Z'), found: 4, added: 1 })
     entry('2026-11-01T00:00:00Z', 'added', 'long ago.kfn')
@@ -504,8 +506,7 @@ describe('stats', () => {
   it('works on an empty database', async () => {
     expect(await lines('stats')).toEqual([
       'Songs: 0 (0 B)',
-      // The main room is always there.
-      'Rooms: 1',
+      'Rooms: 0',
       'Last scan: none',
       'Changes in the last 7 days: none',
       'Changes in the last 30 days: none',

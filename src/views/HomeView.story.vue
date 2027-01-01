@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import HomeView from './HomeView.vue'
 import RoomView from './RoomView.vue'
-import RoomRefused from '../components/RoomRefused.vue'
+import RoomNotFound from '../components/RoomNotFound.vue'
 import ServicesProvider from '../demo/ServicesProvider.vue'
 import { createFakeBackend, DEMO_ROOM } from '../demo/fakeBackend'
 
@@ -17,14 +17,11 @@ const locked = createFakeBackend({ password: 'demo' })
     <Variant title="Site with a password (it is “demo”)">
       <ServicesProvider :services="locked.services"><HomeView /></ServicesProvider>
     </Variant>
-    <Variant title="Main room of a site with a password">
-      <ServicesProvider :services="locked.services"><RoomRefused reason="password" /></ServicesProvider>
-    </Variant>
     <Variant title="Room created">
       <RoomView :room="DEMO_ROOM" />
     </Variant>
     <Variant title="Room doesn't exist">
-      <RoomRefused reason="not-found" />
+      <RoomNotFound />
     </Variant>
   </Story>
 </template>

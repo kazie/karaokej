@@ -172,7 +172,7 @@ export function createFakeBackend(options: FakeBackendOptions = {}) {
       connected: readonly(connected),
       connections: readonly(connections),
       error: ref<string | null>(null),
-      refused: readonly(ref(null)),
+      roomNotFound: readonly(ref(false)),
       send(command) {
         if (!connected.value) return false
         execute(command)

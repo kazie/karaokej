@@ -2,7 +2,6 @@
 import RemoteView from './RemoteView.vue'
 import ServicesProvider from '../demo/ServicesProvider.vue'
 import { createFakeBackend, DEMO_ROOM } from '../demo/fakeBackend'
-import { MAIN_ROOM } from '../shared/rooms'
 
 const busy = createFakeBackend({ queued: [3, 10, 21, 30] })
 const folders = createFakeBackend({ queued: [3] })
@@ -42,11 +41,6 @@ const indexing = createFakeBackend({ scan: { running: true, done: 812, total: 22
     <Variant title="Nothing queued yet">
       <div class="phone">
         <ServicesProvider :services="empty.services"><RemoteView :room="DEMO_ROOM" /></ServicesProvider>
-      </div>
-    </Variant>
-    <Variant title="Main room">
-      <div class="phone">
-        <ServicesProvider :services="empty.services"><RemoteView :room="MAIN_ROOM" /></ServicesProvider>
       </div>
     </Variant>
     <Variant title="No screen device connected">

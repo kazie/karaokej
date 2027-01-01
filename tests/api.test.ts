@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchSongFile, remoteUrl, searchSongs } from '../src/api'
-import { MAIN_ROOM, parseRoomCode } from '../src/shared/rooms'
+import { parseRoomCode } from '../src/shared/rooms'
+
+const ROOM = parseRoomCode('ABCD-EFGH')!
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -19,13 +21,13 @@ function captureFetch(): string[] {
 describe('searchSongs', () => {
   it('omits the category for "all" but sends an empty one for the library root', async () => {
     const urls = captureFetch()
-    await searchSongs(MAIN_ROOM, { q: '', category: null })
-    await searchSongs(MAIN_ROOM, { category: '' })
-    await searchSongs(MAIN_ROOM, { q: 'we are', category: 'Anime', offset: 50 })
-    await searchSongs(MAIN_ROOM, { category: 'Anime', subcategory: 'Ghibli' })
-    await searchSongs(MAIN_ROOM, { category: 'Anime', subcategory: '' })
+    await searchSongs(ROOM, { q: '', category: null })
+    await searchSongs(ROOM, { category: '' })
+    await searchSongs(ROOM, { q: 'we are', category: 'Anime', offset: 50 })
+    await searchSongs(ROOM, { category: 'Anime', subcategory: 'Ghibli' })
+    await searchSongs(ROOM, { category: 'Anime', subcategory: '' })
     // A folder without its category means nothing.
-    await searchSongs(MAIN_ROOM, { subcategory: 'Ghibli' })
+    await searchSongs(ROOM, { subcategory: 'Ghibli' })
     expect(urls).toEqual([
       '/api/songs?',
       '/api/songs?category=',
@@ -42,23 +44,16 @@ describe('remoteUrl', () => {
 
   it('prefers the configured public URL', () => {
     expect(
-      remoteUrl({ publicUrl: 'http://karaoke.lan' }, loc('http://localhost:5173/screen'), MAIN_ROOM),
-    ).toBe('http://karaoke.lan/remote')
-  })
-
-  it('leads to the room', () => {
-    const room = parseRoomCode('ABCD-EFGH')!
-    expect(remoteUrl(null, loc('http://karaoke.lan/r/ABCDEFGH/screen'), room)).toBe(
-      'http://karaoke.lan/r/ABCDEFGH/remote',
-    )
+      remoteUrl({ publicUrl: 'http://karaoke.lan' }, loc('http://localhost:5173/r/ABCDEFGH/screen'), ROOM),
+    ).toBe('http://karaoke.lan/r/ABCDEFGH/remote')
   })
 
   it('falls back to the address the screen was opened on', () => {
-    expect(remoteUrl({ publicUrl: null }, loc('http://karaoke.lan:3000/screen'), MAIN_ROOM)).toBe(
-      'http://karaoke.lan:3000/remote',
+    expect(remoteUrl({ publicUrl: null }, loc('http://karaoke.lan:3000/r/ABCDEFGH/screen'), ROOM)).toBe(
+      'http://karaoke.lan:3000/r/ABCDEFGH/remote',
     )
-    expect(remoteUrl(null, loc('http://192.0.2.7:5173/screen'), MAIN_ROOM)).toBe(
-      'http://192.0.2.7:5173/remote',
+    expect(remoteUrl(null, loc('http://192.0.2.7:5173/r/ABCDEFGH/screen'), ROOM)).toBe(
+      'http://192.0.2.7:5173/r/ABCDEFGH/remote',
     )
   })
 })
@@ -73,7 +68,7 @@ describe('fetchSongFile', () => {
       .mockResolvedValueOnce(new Response('', { status: 503 }))
       .mockResolvedValueOnce(ok())
     vi.stubGlobal('fetch', fetchMock)
-    const bytes = await fetchSongFile(MAIN_ROOM, 'abc', undefined, { retryDelaysMs: [0, 0, 0] })
+    const bytes = await fetchSongFile(ROOM, 'abc', undefined, { retryDelaysMs: [0, 0, 0] })
     expect(new Uint8Array(bytes)).toEqual(new Uint8Array([1, 2, 3]))
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
@@ -81,14 +76,14 @@ describe('fetchSongFile', () => {
   it('fails at once on a client error such as a deleted file', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('', { status: 410 }))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(fetchSongFile(MAIN_ROOM, 'abc', undefined, { retryDelaysMs: [0, 0] })).rejects.toThrow('410')
+    await expect(fetchSongFile(ROOM, 'abc', undefined, { retryDelaysMs: [0, 0] })).rejects.toThrow('410')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('gives up after the last retry', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(fetchSongFile(MAIN_ROOM, 'abc', undefined, { retryDelaysMs: [0, 0] })).rejects.toThrow(
+    await expect(fetchSongFile(ROOM, 'abc', undefined, { retryDelaysMs: [0, 0] })).rejects.toThrow(
       'Failed to fetch',
     )
     expect(fetchMock).toHaveBeenCalledTimes(3)
@@ -98,7 +93,7 @@ describe('fetchSongFile', () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
     vi.stubGlobal('fetch', fetchMock)
     const controller = new AbortController()
-    const pending = fetchSongFile(MAIN_ROOM, 'abc', controller.signal, { retryDelaysMs: [60_000] })
+    const pending = fetchSongFile(ROOM, 'abc', controller.signal, { retryDelaysMs: [60_000] })
     await Promise.resolve()
     controller.abort()
     await expect(pending).rejects.toThrow()
@@ -121,7 +116,7 @@ describe('fetchSongFile', () => {
     // Also while the server is being restarted: nothing answers, or a proxy answers for it.
     const fetchMock = fetching(503, 503, 503, 503, 503, 'offline', 'offline', 502, 504, 502, 503, 200)
     const onWaiting = vi.fn()
-    const bytes = await fetchSongFile(MAIN_ROOM, 'abc', undefined, { retryDelaysMs: [0, 0], onWaiting })
+    const bytes = await fetchSongFile(ROOM, 'abc', undefined, { retryDelaysMs: [0, 0], onWaiting })
     expect(new Uint8Array(bytes)).toEqual(new Uint8Array([1, 2, 3]))
     expect(fetchMock).toHaveBeenCalledTimes(12)
     expect(onWaiting).toHaveBeenCalledTimes(6)
@@ -130,11 +125,11 @@ describe('fetchSongFile', () => {
   it('still gives up on a file that is gone, or cannot be opened, once the library is back', async () => {
     const options = { retryDelaysMs: [0, 0] }
     const gone = fetching(503, 410, 200)
-    await expect(fetchSongFile(MAIN_ROOM, 'abc', undefined, options)).rejects.toThrow('410')
+    await expect(fetchSongFile(ROOM, 'abc', undefined, options)).rejects.toThrow('410')
     expect(gone).toHaveBeenCalledTimes(2)
     // The retries are counted from when the waiting is over.
     const locked = fetching(500, 500, 503, 500, 500, 500, 200)
-    await expect(fetchSongFile(MAIN_ROOM, 'abc', undefined, options)).rejects.toThrow('500')
+    await expect(fetchSongFile(ROOM, 'abc', undefined, options)).rejects.toThrow('500')
     expect(locked).toHaveBeenCalledTimes(6)
   })
 
@@ -146,7 +141,7 @@ describe('fetchSongFile', () => {
     ]) {
       const fetchMock = fetching(503, ...answers, 200)
       const options = { retryDelaysMs: [0, 0, 0] }
-      await expect(fetchSongFile(MAIN_ROOM, 'abc', undefined, options)).rejects.toThrow()
+      await expect(fetchSongFile(ROOM, 'abc', undefined, options)).rejects.toThrow()
       expect(fetchMock).toHaveBeenCalledTimes(5)
     }
   })
@@ -157,7 +152,7 @@ describe('fetchSongFile', () => {
     const controller = new AbortController()
     const onWaiting = vi.fn()
     const options = { retryDelaysMs: [60_000], onWaiting }
-    const pending = fetchSongFile(MAIN_ROOM, 'abc', controller.signal, options)
+    const pending = fetchSongFile(ROOM, 'abc', controller.signal, options)
     await vi.waitFor(() => expect(onWaiting).toHaveBeenCalled())
     controller.abort()
     await expect(pending).rejects.toThrow()

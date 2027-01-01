@@ -4,7 +4,7 @@ import { devices, expect, test, type Browser, type Page, type Route } from '@pla
 import { songId } from '../server/indexer'
 import { makeDemoKfn } from '../src/demo/demoSong'
 import { LIBRARY_WAIT_MESSAGE } from '../src/format'
-import type { SongPage } from '../src/shared/protocol'
+import type { NewRoom, SongPage } from '../src/shared/protocol'
 
 async function queueSongs(phone: Page, ...songs: string[]) {
   for (const song of songs) {
@@ -430,6 +430,12 @@ function recordSearches(phone: Page): string[] {
   return searches
 }
 
+async function createRoomAndOpenRemote(phone: Page) {
+  const response = await phone.request.post('/api/rooms', { data: {} })
+  const { room } = (await response.json()) as NewRoom
+  await phone.goto(`/r/${room}/remote`)
+}
+
 /** A phone that shows the first page of the songs. `searches` collects what it asks for after that. */
 async function startBrowsing(browser: Browser, prepare?: (phone: Page) => Promise<void>) {
   const context = await browser.newContext(devices['Pixel 7'])
@@ -437,7 +443,7 @@ async function startBrowsing(browser: Browser, prepare?: (phone: Page) => Promis
   const errors: Error[] = []
   phone.on('pageerror', (e) => errors.push(e))
   await prepare?.(phone)
-  await phone.goto('/remote')
+  await createRoomAndOpenRemote(phone)
   const songs = phone.locator('.song')
   await expect(songs).toHaveCount(PAGE)
   const searches = recordSearches(phone)
@@ -529,7 +535,7 @@ for (const [how, tall] of [
     const searches = recordSearches(phone)
     let held: Route | undefined
     await phone.route(SEARCHES, (route) => void (held = route), { times: 1 })
-    await phone.goto('/remote')
+    await createRoomAndOpenRemote(phone)
     await expect.poll(() => held).toBeDefined()
     await phone.getByRole('tab', { name: 'Queue' }).click()
     await held!.continue()
@@ -544,6 +550,14 @@ for (const [how, tall] of [
     expect(errors).toEqual([])
   })
 }
+
+test('the addresses of a screen and a remote without a room lead to the start page', async ({ page }) => {
+  for (const path of ['/screen', '/remote']) {
+    await page.goto(path)
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('button', { name: 'Create a room' })).toBeVisible()
+  }
+})
 
 test('the start page and the settings on a remote show which build is running', async ({ page }) => {
   const build = /^Built \d{4}-\d\d-\d\d · \S+/

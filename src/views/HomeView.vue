@@ -7,7 +7,7 @@ import PasswordForm from '../components/PasswordForm.vue'
 import { recallSettings } from '../rememberedSettings'
 import { useServices } from '../services'
 import { errorMessage } from '../shared/errors'
-import { MAIN_ROOM, parseRoomCode, roomPath } from '../shared/rooms'
+import { parseRoomCode, roomPath } from '../shared/rooms'
 
 const { createRoom, getInfo } = useServices()
 const router = useRouter()
@@ -78,11 +78,6 @@ function join(): void {
 
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
 
-    <p class="main-room">
-      There is also a main room, shared by everyone on this server:
-      <a :href="roomPath(MAIN_ROOM, 'remote')">remote</a> or
-      <a :href="roomPath(MAIN_ROOM, 'screen')">screen</a>.
-    </p>
     <BuildVersion />
   </main>
 </template>
@@ -134,10 +129,5 @@ input {
 
 .problem {
   color: var(--warning);
-}
-
-.main-room {
-  color: var(--muted);
-  font-size: 0.9em;
 }
 </style>

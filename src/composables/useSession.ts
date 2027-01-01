@@ -7,7 +7,7 @@ import {
   type ServerMessage,
   type SessionState,
 } from '../shared/protocol'
-import { refusalOf, type RoomCode, type RoomRefusal } from '../shared/rooms'
+import { ROOM_NOT_FOUND_CLOSE_CODE, type RoomCode } from '../shared/rooms'
 
 const INITIAL_BACKOFF_MS = 500
 const MAX_BACKOFF_MS = 5_000
@@ -48,8 +48,7 @@ export function useSession(role: ClientRole, room: RoomCode) {
   /** How many connections have opened. A new one can replace a socket without `connected` ever being false. */
   const connections = ref(0)
   const error = ref<string | null>(null)
-  /** Why the server doesn't let us into the room, if it doesn't; there is no point in reconnecting then. */
-  const refused = ref<RoomRefusal | null>(null)
+  const roomNotFound = ref(false)
 
   let socket: WebSocket | null = null
   let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -101,7 +100,7 @@ export function useSession(role: ClientRole, room: RoomCode) {
     abandon(ws)
     socket = null
     connected.value = false
-    if (!disposed && !refused.value) scheduleRetry()
+    if (!disposed && !roomNotFound.value) scheduleRetry()
   }
 
   function connect(): void {
@@ -138,14 +137,14 @@ export function useSession(role: ClientRole, room: RoomCode) {
       }
     }
     ws.onclose = (event) => {
-      refused.value = refusalOf(event.code)
+      roomNotFound.value = event.code === ROOM_NOT_FOUND_CLOSE_CODE
       onDead(ws)
     }
   }
 
   /** Reconnect right away (e.g. after waking up), skipping any backoff. */
   function reconnectNow(): void {
-    if (disposed || refused.value) return
+    if (disposed || roomNotFound.value) return
     backoff = INITIAL_BACKOFF_MS
     connect()
   }
@@ -189,7 +188,7 @@ export function useSession(role: ClientRole, room: RoomCode) {
     connected: readonly(connected),
     connections: readonly(connections),
     error,
-    refused: readonly(refused),
+    roomNotFound: readonly(roomNotFound),
     send,
     report,
     reconnectNow,

@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { migrate, openDb, schemaVersion } from '../../server/db/database'
 import { MIGRATIONS } from '../../server/db/migrations'
 import { Indexer, songId } from '../../server/indexer'
-import { RoomStore } from '../../server/roomStore'
 import { SongRepository } from '../../server/songs'
 import { AVI, kfnBytes, tempLibrary, WEEK, isRoot } from './helpers'
 
@@ -39,20 +38,14 @@ describe('migrations', () => {
     expect(rows.map((r) => r.subcategory)).toEqual(['', '', 'Ghibli', 'Ghibli'])
   })
 
-  it('moves the settings from before rooms to the main room', () => {
+  it('removes the main room of an upgraded database, and keeps the other rooms', () => {
     const db = new DatabaseSync(':memory:')
-    migrate(db, MIGRATIONS.slice(0, 3))
-    const insert = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
-    insert.run('autoSkipInterludes', 'true')
-    insert.run('outline', '"thick"')
-    insert.run('highlight', 'not json')
+    migrate(db, MIGRATIONS.slice(0, 9))
+    db.exec(`INSERT INTO rooms (code, session, last_active_at) VALUES ('ABCDEFGH', '{"queue":[]}', 0)`)
+    const codes = () => db.prepare('SELECT code FROM rooms ORDER BY code').all()
+    expect(codes()).toEqual([{ code: 'ABCDEFGH' }, { code: 'main' }])
     migrate(db)
-    expect(new RoomStore(db).all()).toMatchObject([
-      {
-        code: 'main',
-        session: { queue: [], settings: { autoSkipInterludes: true, outline: 'thick', highlight: 'wipe' } },
-      },
-    ])
+    expect(codes()).toEqual([{ code: 'ABCDEFGH' }])
   })
 
   it('has the next scan find unplayable music in songs indexed before migration 5', async () => {

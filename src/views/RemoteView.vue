@@ -5,13 +5,13 @@ import BreakBar from '../components/BreakBar.vue'
 import ChipFilter from '../components/ChipFilter.vue'
 import NowPlayingBar from '../components/NowPlayingBar.vue'
 import QueueList from '../components/QueueList.vue'
-import RoomRefused from '../components/RoomRefused.vue'
+import RoomNotFound from '../components/RoomNotFound.vue'
 import SettingsPanel from '../components/SettingsPanel.vue'
 import SongList from '../components/SongList.vue'
 import { rememberSettingsChanges } from '../rememberedSettings'
 import { useServices } from '../services'
 import type { CategoryCount, ClientCommand, SessionSettings, Song } from '../shared/protocol'
-import { formatRoomCode, MAIN_ROOM, roomPath, type RoomCode } from '../shared/rooms'
+import { formatRoomCode, roomPath, type RoomCode } from '../shared/rooms'
 
 const props = defineProps<{
   room: RoomCode
@@ -20,7 +20,10 @@ const props = defineProps<{
 }>()
 
 const { connect, searchSongs, getCategories } = useServices()
-const { state, connected, connections, error, refused, send, reconnectNow } = connect('remote', props.room)
+const { state, connected, connections, error, roomNotFound, send, reconnectNow } = connect(
+  'remote',
+  props.room,
+)
 
 const tab = ref<'search' | 'queue'>('search')
 const query = ref('')
@@ -196,12 +199,12 @@ function addSelected(singer: string, ball: boolean): void {
 </script>
 
 <template>
-  <RoomRefused v-if="refused" :reason="refused" />
+  <RoomNotFound v-if="roomNotFound" />
   <div v-else class="remote">
     <header class="header">
       <h1>Karaoke<span>j</span></h1>
       <span class="header-right">
-        <span v-if="room !== MAIN_ROOM" class="room-code" title="Room code">{{ formatRoomCode(room) }}</span>
+        <span class="room-code" title="Room code">{{ formatRoomCode(room) }}</span>
         <button
           type="button"
           class="settings-toggle"
@@ -216,9 +219,6 @@ function addSelected(singer: string, ball: boolean): void {
     </header>
     <SettingsPanel v-if="showSettings && state" :settings="state.settings" :update="changeSettings" />
 
-    <p v-if="room === MAIN_ROOM" class="banner">
-      This is the main room, shared by everyone. <a href="/">Create your own room</a> for a private queue.
-    </p>
     <p v-if="state && !connected" class="banner warning" role="status">Reconnecting to the karaoke server…</p>
     <p v-if="state && state.screens === 0" class="banner warning">
       No karaoke screen is connected. Open <strong>{{ roomPath(room, 'screen') }}</strong> on the TV or
