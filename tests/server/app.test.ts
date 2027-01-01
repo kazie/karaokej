@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { songId } from '../../server/indexer'
 import { parseKfn } from '../../src/kfn/parseKfn'
 import type { CategoryCount, NewRoom, ServerInfo, SessionState, SongPage } from '../../src/shared/protocol'
@@ -387,5 +387,25 @@ describe('REST API', () => {
     const old = await get('/assets/index-old.js')
     expect(old.status).toBe(404)
     expect(old.headers.get('cache-control')).toBeNull()
+  })
+})
+
+describe('connections from other websites', () => {
+  it('are refused, and the log says why once for each and only a few times', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { app } = await createTestApp(lib.root)
+    const from = (origin: string) =>
+      app.request('/ws?room=main', { headers: { origin, host: 'karaoke.lan:3000' } })
+
+    for (const n of [1, 1, 2, 3, 4, 5, 6, 7]) {
+      expect((await from(`https://evil${n}.example`)).status).toBe(403)
+    }
+    expect(warn.mock.calls.map(([line]) => String(line))).toEqual(
+      [1, 2, 3, 4, 5].map(
+        (n) =>
+          `Refused a connection from https://evil${n}.example. If that is this app's own address, set KARAOKEJ_PUBLIC_URL to it.`,
+      ),
+    )
+    warn.mockRestore()
   })
 })
