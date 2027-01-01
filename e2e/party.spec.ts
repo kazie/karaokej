@@ -420,6 +420,16 @@ const [PAGE, ALL] = [50, 65]
 const SEARCHES = '**/api/songs?*'
 const NOT_LOADED = 'Could not load more songs.'
 
+/** What `phone` asks for in searches from now on. */
+function recordSearches(phone: Page): string[] {
+  const searches: string[] = []
+  phone.on('request', (r) => {
+    const url = new URL(r.url())
+    if (url.pathname === '/api/songs') searches.push(url.search)
+  })
+  return searches
+}
+
 /** A phone that shows the first page of the songs. `searches` collects what it asks for after that. */
 async function startBrowsing(browser: Browser, prepare?: (phone: Page) => Promise<void>) {
   const context = await browser.newContext(devices['Pixel 7'])
@@ -430,11 +440,7 @@ async function startBrowsing(browser: Browser, prepare?: (phone: Page) => Promis
   await phone.goto('/remote')
   const songs = phone.locator('.song')
   await expect(songs).toHaveCount(PAGE)
-  const searches: string[] = []
-  phone.on('request', (r) => {
-    const url = new URL(r.url())
-    if (url.pathname === '/api/songs') searches.push(url.search)
-  })
+  const searches = recordSearches(phone)
   const toEnd = () => phone.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   return { context, phone, songs, searches, errors, toEnd }
 }
@@ -510,6 +516,34 @@ test('a list does not load more of a search that has not started yet', async ({ 
   await expect.poll(() => searches[0]).toBe('?q=Filler')
   expect(errors).toEqual([])
 })
+
+// However the end of the list comes into view after the tab is shown again, the rest is loaded then.
+for (const [how, tall] of [
+  ['when scrolled to its end', false],
+  ['when it is shown with its end on screen', true],
+] as const) {
+  test(`a song list behind the Queue tab waits, and loads the rest ${how}`, async ({ browser }) => {
+    const phone = await (await browser.newContext(devices['Pixel 7'])).newPage()
+    const errors: Error[] = []
+    phone.on('pageerror', (e) => errors.push(e))
+    const searches = recordSearches(phone)
+    let held: Route | undefined
+    await phone.route(SEARCHES, (route) => void (held = route), { times: 1 })
+    await phone.goto('/remote')
+    await expect.poll(() => held).toBeDefined()
+    await phone.getByRole('tab', { name: 'Queue' }).click()
+    await held!.continue()
+    await expect(phone.locator('.song')).toHaveCount(PAGE)
+    await phone.waitForTimeout(1000)
+    expect(searches).toHaveLength(1)
+
+    if (tall) await phone.setViewportSize({ width: 412, height: 8000 })
+    await phone.getByRole('tab', { name: 'Songs' }).click()
+    if (!tall) await phone.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    await expect(phone.locator('.song')).toHaveCount(ALL)
+    expect(errors).toEqual([])
+  })
+}
 
 test('the start page and the settings on a remote show which build is running', async ({ page }) => {
   const build = /^Built \d{4}-\d\d-\d\d · \S+/

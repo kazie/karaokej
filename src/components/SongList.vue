@@ -23,8 +23,9 @@ onMounted(() => {
 
 /** Whether the end of the list is on screen right now (measured, not from the last observer event). */
 function atEnd(): boolean {
-  const el = sentinel.value
-  return !!el && el.getBoundingClientRect().top <= window.innerHeight
+  // A hidden list, e.g. behind another tab, has no rect. `getBoundingClientRect` would say 0: on screen.
+  const rect = sentinel.value?.getClientRects()[0]
+  return !!rect && rect.top <= window.innerHeight
 }
 
 // The observer fires only when the end comes into view. If that happened while a
