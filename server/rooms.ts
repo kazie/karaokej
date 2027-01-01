@@ -1,13 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { errorMessage } from '../src/shared/errors'
 import type { ScanStatus, SessionSettings, SessionState } from '../src/shared/protocol'
-import {
-  MAIN_ROOM,
-  parseRoomCode,
-  ROOM_CODE_ALPHABET,
-  ROOM_CODE_LENGTH,
-  type RoomCode,
-} from '../src/shared/rooms'
+import { parseRoomCode, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, type RoomCode } from '../src/shared/rooms'
 import { initialScan, initialState } from '../src/shared/session'
 import { SessionHub, type HubClient } from './hub'
 import type { PlayCounts } from './plays'
@@ -65,7 +59,6 @@ export class RoomRegistry {
     this.plays = plays
     this.now = now
     for (const { code, session, lastActiveAt } of store.all()) this.open(code, lastActiveAt, session)
-    if (!this.rooms.has(MAIN_ROOM)) this.add(MAIN_ROOM)
   }
 
   /** Create a room, making space by dropping the longest unused empty one; null when all are in use. */
@@ -73,7 +66,9 @@ export class RoomRegistry {
     if (this.rooms.size >= MAX_ROOMS && !this.removeOldestEmpty()) return null
     let code = randomCode()
     while (this.rooms.has(code)) code = randomCode()
-    this.add(code, settings)
+    const now = this.now()
+    const { state } = this.open(code, now, initialState(settings))
+    this.persist(() => this.store.save(code, state, now))
     return code
   }
 
@@ -112,16 +107,13 @@ export class RoomRegistry {
     for (const [code, room] of this.rooms) if (room.hub.clientCount) this.touch(code, room)
   }
 
-  /** Remove abandoned rooms; the main room always stays. */
+  /** Remove abandoned rooms. */
   removeIdle(): void {
     // Now and then, so that a crash doesn't make a room in use look abandoned.
     this.touchConnected()
     const cutoff = this.now().subtract(ROOM_IDLE)
     for (const [code, room] of this.rooms) {
-      const abandoned =
-        code !== MAIN_ROOM &&
-        !room.hub.clientCount &&
-        Temporal.Instant.compare(room.lastActiveAt, cutoff) <= 0
+      const abandoned = !room.hub.clientCount && Temporal.Instant.compare(room.lastActiveAt, cutoff) <= 0
       if (abandoned) this.remove(code)
     }
   }
@@ -129,7 +121,7 @@ export class RoomRegistry {
   private removeOldestEmpty(): boolean {
     let oldest: { code: RoomCode; lastActiveAt: Temporal.Instant } | undefined
     for (const [code, { hub, lastActiveAt }] of this.rooms) {
-      if (code === MAIN_ROOM || !hub.isEmpty) continue
+      if (!hub.isEmpty) continue
       if (!oldest || Temporal.Instant.compare(lastActiveAt, oldest.lastActiveAt) < 0)
         oldest = { code, lastActiveAt }
     }
@@ -155,12 +147,6 @@ export class RoomRegistry {
     } catch (e) {
       console.error('Could not save to the database:', errorMessage(e))
     }
-  }
-
-  private add(code: RoomCode, settings?: SessionSettings): void {
-    const now = this.now()
-    const { state } = this.open(code, now, initialState(settings))
-    this.persist(() => this.store.save(code, state, now))
   }
 
   private open(code: RoomCode, lastActiveAt: Temporal.Instant, state: SessionState): SessionHub {

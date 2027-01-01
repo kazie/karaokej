@@ -10,14 +10,7 @@ import { bodyLimit } from 'hono/body-limit'
 import type { NewRoom, NewRoomRequest, ServerInfo } from '../src/shared/protocol'
 import { WS_PATH } from '../src/shared/protocol'
 import { errorMessage } from '../src/shared/errors'
-import {
-  MAIN_ROOM,
-  parseRoomCode,
-  REFUSAL_CLOSE_CODES,
-  ROOM_HEADER,
-  type RoomCode,
-  type RoomRefusal,
-} from '../src/shared/rooms'
+import { parseRoomCode, ROOM_HEADER, ROOM_NOT_FOUND_CLOSE_CODE } from '../src/shared/rooms'
 import { parseSettings } from '../src/shared/settings'
 import { HostAccess, isAllowedOrigin } from './access'
 import type { Database } from './db/database'
@@ -34,7 +27,7 @@ export interface AppDeps {
   rooms: RoomRegistry
   libraryRoot: string
   publicUrl: string | null
-  /** Needed to create rooms and use the main room; without one, anyone can. */
+  /** Needed to create rooms, and to read the library outside a room; without one, anyone can. */
   password?: string
   staticDir?: string
 }
@@ -69,16 +62,10 @@ export function createApp(deps: AppDeps): Hono {
   const access = new HostAccess(deps.password)
   const smallBody = bodyLimit({ maxSize: 10 * 1024 })
 
-  /** Why this browser may not enter a room, or null when it may. */
-  const refusal = (c: Context, room: RoomCode | null): RoomRefusal | null => {
-    if (!room || !rooms.has(room)) return 'not-found'
-    return room === MAIN_ROOM && !access.isHost(c) ? 'password' : null
-  }
-
   /** The library is for hosts, and for guests of a room. */
   const libraryAccess: MiddlewareHandler = async (c, next) => {
     const room = parseRoomCode(c.req.header(ROOM_HEADER) ?? '')
-    if (!access.isHost(c) && refusal(c, room)) return c.json({ error: 'Join a room first' }, 403)
+    if (!access.isHost(c) && !(room && rooms.has(room))) return c.json({ error: 'Join a room first' }, 403)
     await next()
   }
   app.use('/api/songs/*', libraryAccess)
@@ -192,17 +179,12 @@ export function createApp(deps: AppDeps): Hono {
     WS_PATH,
     sameOrigin,
     upgradeWebSocket((c) => {
-      const room = parseRoomCode(c.req.query('room') ?? MAIN_ROOM)
-      // Read now: the request is gone by the time the socket opens.
-      const refused = refusal(c, room)
+      const room = parseRoomCode(c.req.query('room') ?? '')
       let connection: RoomConnection | null = null
       return {
         onOpen(_event, ws) {
-          connection = refused || !room ? null : rooms.join(room, (json) => ws.send(json))
-          if (connection) return
-          // The room can also have been removed since the request.
-          const reason = refused ?? 'not-found'
-          ws.close(REFUSAL_CLOSE_CODES[reason], reason)
+          connection = room && rooms.join(room, (json) => ws.send(json))
+          if (!connection) ws.close(ROOM_NOT_FOUND_CLOSE_CODE, 'not-found')
         },
         onMessage(event) {
           connection?.receive(String(event.data))
@@ -228,7 +210,7 @@ export function createApp(deps: AppDeps): Hono {
     // after an upgrade.
     const always = cache('no-cache')
     app.use('/*', serveStatic({ root: staticDir, onFound: always }))
-    // Client-side routes (/screen, /r/…) fall back to the SPA.
+    // Client-side routes (/r/…) fall back to the SPA.
     app.get('/*', serveStatic({ root: staticDir, path: 'index.html', onFound: always }))
   }
 

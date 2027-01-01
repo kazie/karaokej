@@ -2,7 +2,7 @@ import { effectScope, type EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSession } from '../src/composables/useSession'
 import type { ClientCommand, QueueItem, ServerMessage, SessionState } from '../src/shared/protocol'
-import { MAIN_ROOM, REFUSAL_CLOSE_CODES } from '../src/shared/rooms'
+import { parseRoomCode, ROOM_NOT_FOUND_CLOSE_CODE } from '../src/shared/rooms'
 import { initialState } from '../src/shared/session'
 
 const stateWith = (patch: Partial<SessionState>): SessionState => ({ ...initialState(), ...patch })
@@ -78,12 +78,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const start = (role: 'screen' | 'remote') => scope.run(() => useSession(role, MAIN_ROOM))!
+const start = (role: 'screen' | 'remote') => scope.run(() => useSession(role, parseRoomCode('ABCDEFGH')!))!
 
 describe('useSession', () => {
   it('says hello on connect and exposes state', () => {
     const s = start('remote')
-    expect(latest().url).toBe('ws://karaoke.lan:3000/ws?room=main')
+    expect(latest().url).toBe('ws://karaoke.lan:3000/ws?room=ABCDEFGH')
     latest().open()
     expect(latest().sent).toEqual([{ type: 'hello', role: 'remote' }])
     latest().receiveState({ screens: 1 })
@@ -186,11 +186,11 @@ describe('useSession', () => {
     expect(s.state.value?.breakEndsAt).toBe(Date.now() + 10_000)
   })
 
-  it.each(['not-found', 'password'] as const)('gives up when the room refuses it: %s', (reason) => {
+  it('gives up when there is no such room', () => {
     const s = start('remote')
     latest().open()
-    latest().drop(REFUSAL_CLOSE_CODES[reason])
-    expect(s.refused.value).toBe(reason)
+    latest().drop(ROOM_NOT_FOUND_CLOSE_CODE)
+    expect(s.roomNotFound.value).toBe(true)
     vi.advanceTimersByTime(60_000)
     win.dispatchEvent(new Event('online'))
     expect(FakeSocket.all).toHaveLength(1)

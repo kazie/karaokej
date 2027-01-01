@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { songId } from '../../server/indexer'
 import { parseKfn } from '../../src/kfn/parseKfn'
 import type { CategoryCount, NewRoom, ServerInfo, SessionState, SongPage } from '../../src/shared/protocol'
-import { isRoomCode, MAIN_ROOM, ROOM_HEADER } from '../../src/shared/rooms'
+import { isRoomCode, ROOM_HEADER } from '../../src/shared/rooms'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings'
 import { createTestApp, isRoot, joinRoom, kfnBytes, tempLibrary, withMode } from './helpers'
 
@@ -205,7 +205,7 @@ describe('REST API', () => {
     try {
       own.write('A/Song.kfn', kfnBytes('Song'))
       const { app: other, indexer, rooms } = await createTestApp(own.root)
-      const room = joinRoom(rooms, MAIN_ROOM)
+      const room = joinRoom(rooms, rooms.create()!)
       room.send({ type: 'enqueue', songId: songId('A/Song.kfn') })
       own.move('A/Song.kfn', 'B/Song.kfn')
       await indexer.scan()
@@ -315,9 +315,8 @@ describe('REST API', () => {
       expect((await request('/api/rooms', { method: 'POST' })).status).toBe(401)
       for (const path of library) {
         expect((await request(path)).status).toBe(403)
-        // Naming the main room, or one that doesn't exist, is no way in.
-        for (const room of ['main', 'ABCDEFGH', '']) {
-          expect((await request(path, { headers: { [ROOM_HEADER]: room } })).status).toBe(403)
+        for (const noSuchRoom of ['ABCDEFGH', '']) {
+          expect((await request(path, { headers: { [ROOM_HEADER]: noSuchRoom } })).status).toBe(403)
         }
       }
       expect(await (await request('/api/info')).json()).toMatchObject({ needsPassword: true })
@@ -393,9 +392,10 @@ describe('REST API', () => {
 describe('connections from other websites', () => {
   it('are refused, and the log says why once for each and only a few times', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const { app } = await createTestApp(lib.root)
+    const { app, rooms } = await createTestApp(lib.root)
+    const room = rooms.create()!
     const from = (origin: string) =>
-      app.request('/ws?room=main', { headers: { origin, host: 'karaoke.lan:3000' } })
+      app.request(`/ws?room=${room}`, { headers: { origin, host: 'karaoke.lan:3000' } })
 
     for (const n of [1, 1, 2, 3, 4, 5, 6, 7]) {
       expect((await from(`https://evil${n}.example`)).status).toBe(403)

@@ -4,16 +4,18 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import { songId } from '../../server/indexer'
 import type { ServerMessage, SessionState } from '../../src/shared/protocol'
-import { REFUSAL_CLOSE_CODES } from '../../src/shared/rooms'
+import { ROOM_NOT_FOUND_CLOSE_CODE, type RoomCode } from '../../src/shared/rooms'
 import { createTestApp, kfnBytes, tempLibrary } from './helpers'
 
 const lib = tempLibrary()
 let server: ServerType
 let url: string
+let room: RoomCode
 
 beforeAll(async () => {
   lib.write('A/Song.kfn', kfnBytes('Song'))
-  const { app } = await createTestApp(lib.root)
+  const { app, rooms } = await createTestApp(lib.root)
+  room = rooms.create()!
   const wss = new WebSocketServer({ noServer: true })
   await new Promise<void>((done) => {
     server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1', websocket: { server: wss } }, () =>
@@ -28,7 +30,7 @@ afterAll(async () => {
   lib.cleanup()
 })
 
-function connect(room = 'main') {
+function connect() {
   const ws = new WebSocket(`${url}?room=${room}`)
   const states: SessionState[] = []
   const waiters: [(s: SessionState) => boolean, (s: SessionState) => void][] = []
@@ -85,7 +87,7 @@ describe('WebSocket session', () => {
     /** The status that refused it, or 'state' when it got in. */
     const answer = (headers: Record<string, string>) =>
       new Promise<number | 'state'>((resolve, reject) => {
-        const ws = new WebSocket(`${url}?room=main`, { headers })
+        const ws = new WebSocket(`${url}?room=${room}`, { headers })
         ws.once('message', () => {
           ws.close()
           resolve('state')
@@ -106,9 +108,13 @@ describe('WebSocket session', () => {
     vi.restoreAllMocks()
   })
 
-  it('closes a connection to a room that does not exist with its own code', async () => {
-    const { ws } = connect('ABCDEFGH')
+  it.each([
+    ['without a room', ''],
+    ['from a page left open on the main room during an upgrade', '?room=main'],
+    ['to a room that does not exist', '?room=ABCDEFGH'],
+  ])('closes a connection %s with the code for a room that is not found', async (_, query) => {
+    const ws = new WebSocket(url + query)
     const code = await new Promise((resolve) => ws.once('close', resolve))
-    expect(code).toBe(REFUSAL_CLOSE_CODES['not-found'])
+    expect(code).toBe(ROOM_NOT_FOUND_CLOSE_CODE)
   })
 })

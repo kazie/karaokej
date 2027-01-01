@@ -4,13 +4,11 @@ import QrCode from './QrCode.vue'
 import { useCountdown } from '../composables/useNow'
 import { LIBRARY_WAIT_MESSAGE, queuedDetails } from '../format'
 import type { QueueItem, ScanStatus } from '../shared/protocol'
-import { formatRoomCode, MAIN_ROOM, type RoomCode } from '../shared/rooms'
+import { formatRoomCode, type RoomCode } from '../shared/rooms'
 
 const props = defineProps<{
   url: string
   room: RoomCode
-  /** Where people can create a room of their own. */
-  homeUrl: string
   queue: QueueItem[]
   scan?: ScanStatus | null
   loading?: string | null
@@ -46,11 +44,7 @@ const countdown = useCountdown(() => props.breakEndsAt)
       </div>
       <p v-else class="lead">Scan the code to pick a song</p>
       <p class="url">{{ url }}</p>
-      <p v-if="room === MAIN_ROOM" class="room">
-        This is the main room, shared by everyone. For your own party, create a room at
-        <strong>{{ homeUrl }}</strong>
-      </p>
-      <p v-else class="room">
+      <p class="room">
         Room code <strong class="room-code">{{ formatRoomCode(room) }}</strong>
       </p>
       <p v-if="scan?.running" class="scan">Indexing library… {{ scan.done }} / {{ scan.total || '?' }}</p>
@@ -147,11 +141,8 @@ h1 span {
   color: var(--muted);
 }
 
-.room strong {
-  color: var(--text);
-}
-
 .room .room-code {
+  color: var(--text);
   font-size: 1.6em;
 }
 

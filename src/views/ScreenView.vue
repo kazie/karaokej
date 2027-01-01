@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import IdleScreen from '../components/IdleScreen.vue'
 import KaraokePlayer from '../components/KaraokePlayer.vue'
 import QrCode from '../components/QrCode.vue'
-import RoomRefused from '../components/RoomRefused.vue'
-import { baseUrl, remoteUrl } from '../api'
+import RoomNotFound from '../components/RoomNotFound.vue'
+import { remoteUrl } from '../api'
 import { useFullscreen } from '../composables/useFullscreen'
 import { useWakeLock } from '../composables/useWakeLock'
 import { parseKfn } from '../kfn/parseKfn'
@@ -13,7 +13,7 @@ import { rememberSettingsChanges } from '../rememberedSettings'
 import { useServices } from '../services'
 import { errorMessage } from '../shared/errors'
 import type { ServerInfo } from '../shared/protocol'
-import { formatRoomCode, MAIN_ROOM, type RoomCode } from '../shared/rooms'
+import { formatRoomCode, type RoomCode } from '../shared/rooms'
 
 const props = defineProps<{ room: RoomCode }>()
 
@@ -26,13 +26,12 @@ const RESUME_REWIND_MS = 3000
 const TOOLBAR_HIDE_MS = 3000
 
 const { connect, getInfo, fetchSongFile } = useServices()
-const { state, connected, refused, send, report } = connect('screen', props.room)
+const { state, connected, roomNotFound, send, report } = connect('screen', props.room)
 const fullscreen = useFullscreen()
 const wakeLock = useWakeLock()
 
 const info = shallowRef<ServerInfo | null>(null)
 const url = computed(() => remoteUrl(info.value, window.location, props.room))
-const homeUrl = computed(() => baseUrl(info.value, window.location))
 
 /** Browsers only allow audio after a user gesture on the page. */
 const started = ref(false)
@@ -170,8 +169,6 @@ function toggleQr(): void {
 }
 
 function onKey(event: KeyboardEvent): void {
-  // The site password is being typed.
-  if (refused.value) return
   // Leave browser shortcuts such as Ctrl+F alone, and act once while a key is held down.
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
   const key = event.key.toLowerCase()
@@ -193,7 +190,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <RoomRefused v-if="refused" :reason="refused" />
+  <RoomNotFound v-if="roomNotFound" />
   <div
     v-else
     class="screen"
@@ -231,7 +228,6 @@ onBeforeUnmount(() => {
       v-else
       :url="url"
       :room="room"
-      :home-url="homeUrl"
       :queue="state?.queue ?? []"
       :scan="state?.scan"
       :loading="loadingTitle"
@@ -264,7 +260,7 @@ onBeforeUnmount(() => {
     <Transition name="fade">
       <div v-if="playing && state?.settings.showQr" class="join">
         <QrCode :value="url" />
-        <span v-if="room !== MAIN_ROOM" class="room-code">{{ formatRoomCode(room) }}</span>
+        <span class="room-code">{{ formatRoomCode(room) }}</span>
       </div>
     </Transition>
 

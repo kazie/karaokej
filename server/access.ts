@@ -39,8 +39,8 @@ export function isAllowedOrigin(headers: Headers, publicUrl: string | null): boo
 }
 
 /**
- * The optional site password. Those who know it are hosts: they can create
- * rooms and use the main room. Without a password everyone is a host.
+ * The optional site password. Those who know it are hosts: they can create rooms,
+ * and read the library without being in one. Without a password everyone is a host.
  */
 export class HostAccess {
   /** Proves that a browser knew the password; a new password makes old cookies useless. */

@@ -4,7 +4,7 @@ import { PlayCounts } from '../../server/plays'
 import { MAX_ROOMS, RoomRegistry } from '../../server/rooms'
 import { RoomStore } from '../../server/roomStore'
 import { SongRepository } from '../../server/songs'
-import { MAIN_ROOM, parseRoomCode, type RoomCode } from '../../src/shared/rooms'
+import { parseRoomCode, type RoomCode } from '../../src/shared/rooms'
 import { initialScan } from '../../src/shared/session'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings'
 import { dbWithSongs, joinRoom, storedPlays } from './helpers'
@@ -25,18 +25,20 @@ beforeEach(() => {
 })
 
 describe('RoomRegistry', () => {
+  it('creates no room by itself', () => {
+    startServer()
+    expect(db.prepare('SELECT code FROM rooms').all()).toEqual([])
+  })
+
   it('keeps queues, settings and screens of different rooms apart', () => {
     const registry = startServer()
     const a = joinRoom(registry, registry.create()!)
     const b = joinRoom(registry, registry.create()!)
-    const main = joinRoom(registry, MAIN_ROOM)
     a.send({ type: 'hello', role: 'screen' })
     a.send({ type: 'enqueue', songId: 's1' })
     a.send({ type: 'updateSettings', settings: { autoSkipInterludes: true } })
     expect(a.state()).toMatchObject({ screens: 1, current: { song: { title: 'One' } } })
-    for (const other of [b, main]) {
-      expect(other.state()).toMatchObject({ screens: 0, current: null, settings: DEFAULT_SETTINGS })
-    }
+    expect(b.state()).toMatchObject({ screens: 0, current: null, settings: DEFAULT_SETTINGS })
   })
 
   it('has no connection to offer for an unknown room', () => {
@@ -78,7 +80,7 @@ describe('RoomRegistry', () => {
     )
   })
 
-  it('removes rooms unused for 12 hours, but never the main room or one in use', () => {
+  it('removes rooms unused for 12 hours, but never one in use', () => {
     const registry = startServer()
     const [left, used] = [registry.create()!, registry.create()!]
     const visitor = joinRoom(registry, left)
@@ -95,7 +97,6 @@ describe('RoomRegistry', () => {
     again.removeIdle()
     expect(again.join(left, () => {})).toBeNull()
     expect(again.join(used, () => {})).not.toBeNull()
-    expect(again.join(MAIN_ROOM, () => {})).not.toBeNull()
     expect(startServer().join(left, () => {})).toBeNull()
   })
 
@@ -133,15 +134,15 @@ describe('RoomRegistry', () => {
     now = hoursLater(1)
     const unused = registry.create()!
     now = hoursLater(2)
-    const others = Array.from({ length: MAX_ROOMS - 3 }, () => registry.create()!)
+    const others = Array.from({ length: MAX_ROOMS - 2 }, () => registry.create()!)
     expect(registry.create()).not.toBeNull()
     expect(registry.has(unused)).toBe(false)
-    for (const room of [MAIN_ROOM, busy, ...others]) expect(registry.has(room)).toBe(true)
+    for (const room of [busy, ...others]) expect(registry.has(room)).toBe(true)
   })
 
   it('creates no more rooms when all are in use', () => {
     const registry = startServer()
-    for (let i = 1; i < MAX_ROOMS; i++) joinRoom(registry, registry.create()!)
+    for (let i = 0; i < MAX_ROOMS; i++) joinRoom(registry, registry.create()!)
     expect(registry.create()).toBeNull()
   })
 
@@ -281,7 +282,7 @@ describe('RoomRegistry, songs whose files have moved', () => {
   it('follows them in every room, saves that, and counts plays for the new place', () => {
     const plays = new PlayCounts(db)
     const registry = startServer(plays)
-    const codes = [MAIN_ROOM, registry.create()!]
+    const codes = [registry.create()!, registry.create()!]
     const [a, b] = codes.map((code) => joinRoom(registry, code))
     for (const room of [a!, b!]) {
       room.send({ type: 'hello', role: 'screen' })

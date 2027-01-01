@@ -131,4 +131,7 @@ export const MIGRATIONS: readonly string[] = [
   /* 9: files that were only partly copied are found; no file has this time, so the next scan reads them all */ `
   UPDATE songs SET mtime_ms = -1;
   `,
+  /* 10: every room has a code now; the main room goes, with its queue and settings */ `
+  DELETE FROM rooms WHERE code = 'main';
+  `,
 ]

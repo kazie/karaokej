@@ -239,7 +239,7 @@ export interface CategoryCount {
 export interface ServerInfo {
   /** Configured public URL, or null to use the address the screen was opened on. */
   publicUrl: string | null
-  /** This browser must enter the site password before it can create rooms or use the main room. */
+  /** This browser must enter the site password to create rooms, or to read the library outside a room. */
   needsPassword: boolean
 }
 
