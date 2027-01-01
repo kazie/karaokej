@@ -19,11 +19,14 @@ import {
   type RoomRefusal,
 } from '../src/shared/rooms'
 import { parseSettings } from '../src/shared/settings'
-import { HostAccess } from './access'
+import { HostAccess, isAllowedOrigin } from './access'
 import type { Database } from './db/database'
 import { isGone } from './indexer'
 import type { RoomConnection, RoomRegistry } from './rooms'
 import type { SongRepository } from './songs'
+
+/** How many refused origins are logged; more than a few doesn't help whoever runs the server. */
+const MAX_LOGGED_ORIGINS = 5
 
 export interface AppDeps {
   db: Database
@@ -171,8 +174,23 @@ export function createApp(deps: AppDeps): Hono {
     return room ? c.json<NewRoom>({ room }, 201) : c.json({ error: 'Too many rooms' }, 503)
   })
 
+  /** Already in the log, so that a website that keeps trying doesn't fill it. */
+  const loggedOrigins = new Set<string>()
+  const sameOrigin: MiddlewareHandler = async (c, next) => {
+    if (isAllowedOrigin(c.req.raw.headers, deps.publicUrl)) return next()
+    const origin = c.req.header('origin')!
+    if (loggedOrigins.size < MAX_LOGGED_ORIGINS && !loggedOrigins.has(origin)) {
+      loggedOrigins.add(origin)
+      console.warn(
+        `Refused a connection from ${origin}. If that is this app's own address, set KARAOKEJ_PUBLIC_URL to it.`,
+      )
+    }
+    return c.text('Forbidden', 403)
+  }
+
   app.get(
     WS_PATH,
+    sameOrigin,
     upgradeWebSocket((c) => {
       const room = parseRoomCode(c.req.query('room') ?? MAIN_ROOM)
       // Read now: the request is gone by the time the socket opens.

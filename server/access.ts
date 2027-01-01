@@ -16,6 +16,29 @@ function sameText(a: string, b: string): boolean {
 const tokenFor = (password: string) => createHmac('sha256', password).update(COOKIE).digest('hex')
 
 /**
+ * Whether a WebSocket may be opened by the page that the request says it is from. Browsers stop websites
+ * from reading each other's pages, but not from opening WebSockets to each other.
+ */
+export function isAllowedOrigin(headers: Headers, publicUrl: string | null): boolean {
+  const text = headers.get('origin')
+  // Browsers always send one, so this is another kind of program.
+  if (text === null) return true
+  const origin = URL.parse(text)
+  // Only web pages: sandboxed ones send "null", and extensions have their own protocols.
+  if (origin?.protocol !== 'http:' && origin?.protocol !== 'https:') return false
+  // Read with the origin's protocol, which leaves out its default port on both sides. The protocols aren't
+  // compared: behind a proxy that handles HTTPS, the request reaches us as plain HTTP.
+  const isOrigin = (host: string | null | undefined) =>
+    !!host && URL.parse(`${origin.protocol}//${host}`)?.host === origin.host
+  return (
+    isOrigin(headers.get('host')) ||
+    // Set by reverse proxies; a website can't set a header for a WebSocket.
+    isOrigin(headers.get('x-forwarded-host')?.split(',')[0]) ||
+    (publicUrl !== null && URL.parse(publicUrl)?.origin === origin.origin)
+  )
+}
+
+/**
  * The optional site password. Those who know it are hosts: they can create
  * rooms and use the main room. Without a password everyone is a host.
  */

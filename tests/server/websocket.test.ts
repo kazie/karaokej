@@ -1,6 +1,6 @@
 import { serve, type ServerType } from '@hono/node-server'
 import type { AddressInfo } from 'node:net'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import { songId } from '../../server/indexer'
 import type { ServerMessage, SessionState } from '../../src/shared/protocol'
@@ -79,6 +79,31 @@ describe('WebSocket session', () => {
     screen.ws.close()
     await remote.until((s) => s.screens === 0)
     remote.ws.close()
+  })
+
+  it('refuses another website before it gets anything, and lets the app itself in', async () => {
+    /** The status that refused it, or 'state' when it got in. */
+    const answer = (headers: Record<string, string>) =>
+      new Promise<number | 'state'>((resolve, reject) => {
+        const ws = new WebSocket(`${url}?room=main`, { headers })
+        ws.once('message', () => {
+          ws.close()
+          resolve('state')
+        })
+        ws.once('unexpected-response', (request, response) => {
+          request.destroy()
+          resolve(response.statusCode!)
+        })
+        ws.once('error', reject)
+      })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    expect(await answer({ origin: `http://${new URL(url).host}` })).toBe('state')
+    const proxied = { origin: 'https://karaoke.example', 'x-forwarded-host': 'karaoke.example' }
+    expect(await answer(proxied)).toBe('state')
+    expect(await answer({ origin: 'https://evil.example' })).toBe(403)
+    expect(await answer({ origin: 'null' })).toBe(403)
+    vi.restoreAllMocks()
   })
 
   it('closes a connection to a room that does not exist with its own code', async () => {
